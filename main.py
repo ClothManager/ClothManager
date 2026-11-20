@@ -1,8 +1,22 @@
-from fastapi import FastAPI
+
 from dotenv import load_dotenv
+
+# Cargar variables de entorno antes de importar los módulos
+load_dotenv()
+
 import os
+from fastapi import FastAPI
+
+# API
 from app.api.rol_api import router as rol_router
+from app.api.autenticacion_api import router as autenticacion_router
+from app.api.usuario_api import router as usuario_router
+from app.api.produccion_api import router as produccion_router
+
+# Base de datos
 from app.core.database import Base, engine
+
+# Modelos de usuarios y roles
 from app.domain.usuario import (
     Auditoria,
     Permiso,
@@ -11,9 +25,8 @@ from app.domain.usuario import (
     Usuario,
     UsuarioRol,
 )
-from app.api.autenticacion_api import router as autenticacion_router
-from app.core.errores import registrar_manejadores
-from app.api.usuario_api import router as usuario_router
+
+# Modelos de autenticación
 from app.domain.autenticacion import (
     CredencialUsuario,
     EventoSeguridad,
@@ -21,9 +34,20 @@ from app.domain.autenticacion import (
     TokenCuenta,
 )
 
+# Modelos de producción - HU-027
+from app.domain.produccion import (
+    OrdenProduccion,
+    OrdenProduccionLinea,
+    OrdenEtapaProgramacion,
+    OrdenHistorial,
+    OrdenInsumoReserva,
+)
 
-load_dotenv()
+# Manejo de errores
+from app.core.errores import registrar_manejadores
 
+
+# Configuración de FastAPI
 app = FastAPI(
     title=os.getenv("APP_NAME", "ClothManager API"),
     description="API desarrollada con arquitectura de cuatro capas",
@@ -31,14 +55,23 @@ app = FastAPI(
 )
 
 
+# Crear tablas al iniciar la aplicación
 @app.on_event("startup")
 def crear_tablas():
     Base.metadata.create_all(bind=engine)
 
+
+# Registrar rutas
 app.include_router(autenticacion_router)
 app.include_router(usuario_router)
 app.include_router(rol_router)
+app.include_router(produccion_router)
+
+# Registrar manejadores de errores
 registrar_manejadores(app)
+
+
+# Ruta principal
 @app.get("/")
 def inicio():
     return {
@@ -47,6 +80,7 @@ def inicio():
     }
 
 
+# Verificar estado de la API
 @app.get("/health")
 def health():
     return {

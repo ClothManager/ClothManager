@@ -1,8 +1,19 @@
+
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
+
+# ==========================================
+# CONSTANTES DE USUARIOS Y ROLES
+# ==========================================
 
 AREAS_VALIDAS = {
     "ADMINISTRACION",
@@ -14,6 +25,10 @@ AREAS_VALIDAS = {
 
 ESTADOS_VALIDOS = {"ACTIVO", "INACTIVO"}
 
+
+# ==========================================
+# USUARIOS
+# ==========================================
 
 class DatosUsuario(BaseModel):
     nombres: str = Field(min_length=1, max_length=80)
@@ -162,6 +177,10 @@ class UsuarioRespuesta(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+# ==========================================
+# ROLES Y PERMISOS
+# ==========================================
+
 class RolCrear(BaseModel):
     codigo: str = Field(min_length=2, max_length=40)
     nombre: str = Field(min_length=1, max_length=80)
@@ -239,6 +258,10 @@ class RolRespuesta(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+# ==========================================
+# AUTENTICACIÓN
+# ==========================================
+
 class ActivarCredenciales(BaseModel):
     token: str = Field(min_length=20, max_length=200)
     contrasena: str = Field(min_length=12, max_length=128)
@@ -284,7 +307,121 @@ class TokenRespuesta(BaseModel):
     nombre_usuario: str
 
 
-# Alias para conservar compatibilidad con los nombres del schema anterior.
+# ==========================================
+# PRODUCCIÓN - HU-027
+# ==========================================
+
+TIPOS_ORDEN_VALIDOS = {"PROPIA", "MAQUILA"}
+
+PRIORIDADES_VALIDAS = {
+    "BAJA",
+    "NORMAL",
+    "ALTA",
+    "URGENTE",
+}
+
+
+class OrdenProduccionLineaCrear(BaseModel):
+    producto_id: int = Field(gt=0)
+    variante_id: int = Field(gt=0)
+    sku_snapshot: str = Field(min_length=1, max_length=80)
+    cantidad_objetivo: float = Field(gt=0)
+    unidad_id: int | None = Field(default=None, gt=0)
+
+    @field_validator("sku_snapshot")
+    @classmethod
+    def limpiar_sku(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El SKU no puede estar vacío")
+        return valor
+
+
+class OrdenProduccionCrear(BaseModel):
+    tipo: str
+    coleccion_id: int | None = Field(default=None, gt=0)
+    cliente_maquila_id: int | None = Field(default=None, gt=0)
+    pedido_origen_id: int | None = Field(default=None, gt=0)
+
+    prioridad: str = "NORMAL"
+
+    fecha_inicio_programada: datetime | None = None
+    fecha_fin_programada: datetime | None = None
+
+    responsable_id: int | None = Field(default=None, gt=0)
+
+    lineas: list[OrdenProduccionLineaCrear] = Field(min_length=1)
+
+    @field_validator("tipo")
+    @classmethod
+    def validar_tipo(cls, valor: str) -> str:
+        valor = valor.strip().upper()
+
+        if valor not in TIPOS_ORDEN_VALIDOS:
+            raise ValueError("El tipo debe ser PROPIA o MAQUILA")
+
+        return valor
+
+    @field_validator("prioridad")
+    @classmethod
+    def validar_prioridad(cls, valor: str) -> str:
+        valor = valor.strip().upper()
+
+        if valor not in PRIORIDADES_VALIDAS:
+            raise ValueError(
+                "La prioridad debe ser BAJA, NORMAL, ALTA o URGENTE"
+            )
+
+        return valor
+
+    @model_validator(mode="after")
+    def validar_datos_orden(self):
+        if (
+            self.tipo == "MAQUILA"
+            and self.cliente_maquila_id is None
+        ):
+            raise ValueError(
+                "El cliente es obligatorio para órdenes de MAQUILA"
+            )
+
+        if (
+            self.tipo == "PROPIA"
+            and self.cliente_maquila_id is not None
+        ):
+            raise ValueError(
+                "Una orden PROPIA no debe tener cliente de maquila"
+            )
+
+        if (
+            self.fecha_inicio_programada is not None
+            and self.fecha_fin_programada is not None
+            and self.fecha_fin_programada <= self.fecha_inicio_programada
+        ):
+            raise ValueError(
+                "La fecha final debe ser posterior a la fecha inicial"
+            )
+
+        return self
+
+
+class OrdenProduccionRespuesta(BaseModel):
+    id: int
+    codigo: str
+    tipo: str
+    prioridad: str
+    estado: str
+    cantidad_planificada: float
+    cantidad_producida: float
+    responsable_id: int | None = None
+    creado_en: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ==========================================
+# ALIAS DE COMPATIBILIDAD
+# ==========================================
+
 UsuarioCreate = UsuarioCrear
 UsuarioUpdate = UsuarioActualizar
 RolCreate = RolCrear
