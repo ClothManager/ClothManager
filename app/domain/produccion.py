@@ -292,3 +292,316 @@ class OrdenInsumoReserva(Base):
     version: Mapped[int] = mapped_column(
         Integer, default=1, nullable=False
     )
+# ==========================================
+# HU-028 - EJECUCIÓN Y TRAZABILIDAD DE ETAPAS
+# ==========================================
+
+class EtapaRegistro(Base):
+    """
+    Registro inmutable de la ejecución de una etapa de producción.
+    Cada evento se identifica mediante event_id para evitar duplicados.
+    """
+
+    __tablename__ = "etapa_registro"
+
+    __table_args__ = (
+        CheckConstraint(
+            "cantidad_recibida >= 0",
+            name="ck_etapa_registro_recibida",
+        ),
+        CheckConstraint(
+            "cantidad_procesada >= 0",
+            name="ck_etapa_registro_procesada",
+        ),
+        CheckConstraint(
+            "cantidad_buena >= 0",
+            name="ck_etapa_registro_buena",
+        ),
+        CheckConstraint(
+            "cantidad_rechazada >= 0",
+            name="ck_etapa_registro_rechazada",
+        ),
+        CheckConstraint(
+            "cantidad_procesada <= cantidad_recibida",
+            name="ck_etapa_procesada_no_supera_recibida",
+        ),
+        CheckConstraint(
+            "cantidad_buena + cantidad_rechazada <= cantidad_procesada",
+            name="ck_etapa_balance_produccion",
+        ),
+        CheckConstraint(
+            "desperdicio >= 0",
+            name="ck_etapa_desperdicio",
+        ),
+        CheckConstraint(
+            "tipo_registro IN ('NORMAL', 'AJUSTE', 'REVERSO')",
+            name="ck_etapa_tipo_registro",
+        ),
+        CheckConstraint(
+            "fecha_fin >= fecha_inicio",
+            name="ck_etapa_fechas",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        index=True,
+    )
+
+    etapa_programacion_id: Mapped[int] = mapped_column(
+        ForeignKey("orden_etapa_programacion.id"),
+        nullable=False,
+        index=True,
+    )
+
+    # Identificador único para evitar registros duplicados.
+    event_id: Mapped[str] = mapped_column(
+        String(80),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    lote_codigo: Mapped[str | None] = mapped_column(
+        String(80),
+        nullable=True,
+    )
+
+    operador_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id"),
+        nullable=False,
+    )
+
+    taller_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    fecha_inicio: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    fecha_fin: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    cantidad_recibida: Mapped[float] = mapped_column(
+        Numeric(14, 4),
+        nullable=False,
+    )
+
+    cantidad_procesada: Mapped[float] = mapped_column(
+        Numeric(14, 4),
+        nullable=False,
+    )
+
+    cantidad_buena: Mapped[float] = mapped_column(
+        Numeric(14, 4),
+        nullable=False,
+    )
+
+    cantidad_rechazada: Mapped[float] = mapped_column(
+        Numeric(14, 4),
+        nullable=False,
+    )
+
+    unidad_id: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    desperdicio: Mapped[float] = mapped_column(
+        Numeric(14, 4),
+        default=0,
+        nullable=False,
+    )
+
+    motivo_desperdicio: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    incidencias: Mapped[list] = mapped_column(
+        JSON,
+        default=list,
+        nullable=False,
+    )
+
+    observacion: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    tipo_registro: Mapped[str] = mapped_column(
+        String(15),
+        default="NORMAL",
+        nullable=False,
+    )
+
+    # Para ajustes o reversiones se conserva el evento original.
+    registro_origen_id: Mapped[int | None] = mapped_column(
+        ForeignKey("etapa_registro.id"),
+        nullable=True,
+    )
+
+    creado_por: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id"),
+        nullable=False,
+    )
+
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=fecha_actual,
+        nullable=False,
+    )
+
+    trace_id: Mapped[str | None] = mapped_column(
+        String(80),
+        nullable=True,
+    )
+
+
+class EtapaConsumoInsumo(Base):
+    """
+    Insumos utilizados en un registro de ejecución.
+    La referencia al movimiento de inventario es externa y lógica.
+    """
+
+    __tablename__ = "etapa_consumo_insumo"
+
+    __table_args__ = (
+        CheckConstraint(
+            "cantidad > 0",
+            name="ck_etapa_consumo_cantidad",
+        ),
+        CheckConstraint(
+            "estado_integracion IN "
+            "('PENDIENTE', 'CONFIRMADO', 'ERROR')",
+            name="ck_etapa_consumo_integracion",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        index=True,
+    )
+
+    registro_id: Mapped[int] = mapped_column(
+        ForeignKey("etapa_registro.id"),
+        nullable=False,
+        index=True,
+    )
+
+    # Referencias lógicas al módulo de inventario.
+    insumo_id: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    lote_insumo: Mapped[str | None] = mapped_column(
+        String(80),
+        nullable=True,
+    )
+
+    cantidad: Mapped[float] = mapped_column(
+        Numeric(14, 4),
+        nullable=False,
+    )
+
+    unidad_id: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    bodega_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    movimiento_inventario_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    costo_unitario_snapshot: Mapped[float | None] = mapped_column(
+        Numeric(14, 4),
+        nullable=True,
+    )
+
+    estado_integracion: Mapped[str] = mapped_column(
+        String(15),
+        default="PENDIENTE",
+        nullable=False,
+    )
+
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=fecha_actual,
+        nullable=False,
+    )
+
+
+class EtapaHistorial(Base):
+    """
+    Historial de operaciones sobre una etapa.
+    No reemplaza ni elimina los registros originales.
+    """
+
+    __tablename__ = "etapa_historial"
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        index=True,
+    )
+
+    etapa_programacion_id: Mapped[int] = mapped_column(
+        ForeignKey("orden_etapa_programacion.id"),
+        nullable=False,
+        index=True,
+    )
+
+    registro_id: Mapped[int | None] = mapped_column(
+        ForeignKey("etapa_registro.id"),
+        nullable=True,
+    )
+
+    accion: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+    )
+
+    antes: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+
+    despues: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+
+    actor_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id"),
+        nullable=False,
+    )
+
+    fecha: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=fecha_actual,
+        nullable=False,
+    )
+
+    motivo: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    trace_id: Mapped[str | None] = mapped_column(
+        String(80),
+        nullable=True,
+    )

@@ -1,3 +1,4 @@
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,8 @@ def validar_permiso(
     recurso: str,
     accion: str,
 ) -> None:
+
+    # 1. Verificar que el usuario exista y esté activo.
     usuario = db.get(Usuario, usuario_id)
 
     if usuario is None or usuario.estado != "ACTIVO":
@@ -25,6 +28,27 @@ def validar_permiso(
             detail="El usuario no existe o está inactivo",
         )
 
+    # 2. Comprobar si tiene asignado el rol SUPERADMINISTRADOR.
+    es_superadministrador = (
+        db.query(Rol.id)
+        .join(
+            UsuarioRol,
+            UsuarioRol.rol_id == Rol.id,
+        )
+        .filter(
+            UsuarioRol.usuario_id == usuario_id,
+            Rol.codigo == "SUPERADMINISTRADOR",
+            Rol.activo.is_(True),
+        )
+        .first()
+    )
+
+    # El superadministrador puede ejecutar cualquier acción
+    # protegida mediante esta función.
+    if es_superadministrador is not None:
+        return
+
+    # 3. Validación normal para los demás usuarios.
     permiso_asignado = (
         db.query(Permiso.id)
         .select_from(Usuario)

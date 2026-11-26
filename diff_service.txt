@@ -1,0 +1,323 @@
+﻿diff --git a/app/services/produccion_service.py b/app/services/produccion_service.py
+index bc4332d..2ec8a2d 100644
+--- a/app/services/produccion_service.py
++++ b/app/services/produccion_service.py
+@@ -17,12 +17,16 @@ from app.repositories.produccion_repository import ProduccionRepository
+ class ProduccionService:
+ 
+     def __init__(self, repositorio: ProduccionRepository):
+         self.repositorio = repositorio
+ 
++    # ==========================================
++    # CREAR ORDEN DE PRODUCCI├ôN
++    # ==========================================
++
+     def crear_orden(self, datos: dict, responsable_id: int):
+-        # Validar que el responsable exista y est├® activo.
++
+         responsable = self.repositorio.db.get(Usuario, responsable_id)
+ 
+         if responsable is None or responsable.estado != "ACTIVO":
+             raise HTTPException(
+                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+@@ -45,27 +49,42 @@ class ProduccionService:
+                 status_code=422,
+                 detail="La orden debe contener al menos una l├¡nea",
+             )
+ 
+         cantidad_total = sum(
+-            (Decimal(str(linea["cantidad_objetivo"])) for linea in lineas),
++            (
++                Decimal(str(linea["cantidad_objetivo"]))
++                for linea in lineas
++            ),
+             Decimal("0"),
+         )
+ 
+-        # C├│digo ├║nico para la orden.
+-        codigo = f"OP-{datetime.now(timezone.utc):%Y%m%d}-{uuid4().hex[:8].upper()}"
++        if cantidad_total <= 0:
++            raise HTTPException(
++                status_code=422,
++                detail="La cantidad total debe ser mayor que cero",
++            )
++
++        codigo = (
++            f"OP-{datetime.now(timezone.utc):%Y%m%d}-"
++            f"{uuid4().hex[:8].upper()}"
++        )
+ 
+         orden = OrdenProduccion(
+             codigo=codigo,
+             tipo=tipo,
+             coleccion_id=datos.get("coleccion_id"),
+             cliente_maquila_id=cliente_maquila_id,
+             pedido_origen_id=datos.get("pedido_origen_id"),
+             prioridad=datos.get("prioridad", "NORMAL"),
+             estado="BORRADOR",
+-            fecha_inicio_programada=datos.get("fecha_inicio_programada"),
+-            fecha_fin_programada=datos.get("fecha_fin_programada"),
++            fecha_inicio_programada=datos.get(
++                "fecha_inicio_programada"
++            ),
++            fecha_fin_programada=datos.get(
++                "fecha_fin_programada"
++            ),
+             responsable_id=datos.get("responsable_id") or responsable_id,
+             cantidad_planificada=cantidad_total,
+             cantidad_producida=Decimal("0"),
+             version=1,
+             creado_por=responsable_id,
+@@ -89,35 +108,39 @@ class ProduccionService:
+                     version=1,
+                 )
+ 
+                 self.repositorio.agregar_linea(linea)
+ 
+-            historial = OrdenHistorial(
+-                orden_id=orden.id,
+-                accion="CREAR_ORDEN",
+-                antes=None,
+-                despues={
+-                    "codigo": orden.codigo,
+-                    "tipo": orden.tipo,
+-                    "prioridad": orden.prioridad,
+-                    "estado": orden.estado,
+-                    "cantidad_planificada": str(cantidad_total),
+-                    "lineas": len(lineas),
+-                },
+-                actor_id=responsable_id,
+-                motivo="Creaci├│n de orden de producci├│n",
+-            )
+-
+-            self.repositorio.agregar_historial(historial)
+-            self.repositorio.guardar_cambios()
++            self.repositorio.agregar_historial(
++                OrdenHistorial(
++                    orden_id=orden.id,
++                    accion="CREAR_ORDEN",
++                    antes=None,
++                    despues={
++                        "codigo": orden.codigo,
++                        "tipo": orden.tipo,
++                        "prioridad": orden.prioridad,
++                        "estado": orden.estado,
++                        "cantidad_planificada": str(cantidad_total),
++                        "lineas": len(lineas),
++                    },
++                    actor_id=responsable_id,
++                    motivo="Creaci├│n de orden de producci├│n",
++                )
++            )
+ 
++            self.repositorio.guardar_cambios()
+             return orden
+ 
+         except Exception:
+             self.repositorio.deshacer_cambios()
+             raise
+ 
++    # ==========================================
++    # CONSULTAR ORDEN
++    # ==========================================
++
+     def obtener_orden(self, orden_id: int):
+         orden = self.repositorio.obtener_por_id(orden_id)
+ 
+         if orden is None:
+             raise HTTPException(
+@@ -125,7 +148,194 @@ class ProduccionService:
+                 detail="Orden de producci├│n no encontrada",
+             )
+ 
+         return orden
+ 
++    # ==========================================
++    # LISTAR ├ôRDENES
++    # ==========================================
++
+     def listar_ordenes(self):
+         return self.repositorio.listar_ordenes()
++
++    # ==========================================
++    # CAMBIAR PRIORIDAD
++    # ==========================================
++
++    def cambiar_prioridad(
++        self,
++        orden_id: int,
++        nueva_prioridad: str,
++        responsable_id: int,
++        motivo: str,
++    ):
++        orden = self.obtener_orden(orden_id)
++        nueva_prioridad = nueva_prioridad.strip().upper()
++
++        prioridades = {"BAJA", "NORMAL", "ALTA", "URGENTE"}
++
++        if nueva_prioridad not in prioridades:
++            raise HTTPException(
++                status_code=422,
++                detail="La prioridad indicada no es v├ílida",
++            )
++
++        if not motivo or not motivo.strip():
++            raise HTTPException(
++                status_code=422,
++                detail="Debe indicar el motivo del cambio de prioridad",
++            )
++
++        prioridad_anterior = orden.prioridad
++
++        if prioridad_anterior == nueva_prioridad:
++            raise HTTPException(
++                status_code=409,
++                detail="La orden ya tiene esa prioridad",
++            )
++
++        try:
++            orden.prioridad = nueva_prioridad
++            orden.version += 1
++            orden.actualizado_en = datetime.now(timezone.utc)
++
++            self.repositorio.agregar_historial(
++                OrdenHistorial(
++                    orden_id=orden.id,
++                    accion="CAMBIAR_PRIORIDAD",
++                    antes={"prioridad": prioridad_anterior},
++                    despues={"prioridad": nueva_prioridad},
++                    actor_id=responsable_id,
++                    motivo=motivo.strip(),
++                )
++            )
++
++            self.repositorio.guardar_cambios()
++            return orden
++
++        except Exception:
++            self.repositorio.deshacer_cambios()
++            raise
++
++    # ==========================================
++    # PROGRAMAR ORDEN
++    # ==========================================
++
++    def programar_orden(
++        self,
++        orden_id: int,
++        fecha_inicio: datetime,
++        fecha_fin: datetime,
++        responsable_id: int,
++        motivo: str | None = None,
++    ):
++        orden = self.obtener_orden(orden_id)
++
++        if orden.estado != "BORRADOR":
++            raise HTTPException(
++                status_code=409,
++                detail="Solo se pueden programar ├│rdenes en estado BORRADOR",
++            )
++
++        if fecha_fin <= fecha_inicio:
++            raise HTTPException(
++                status_code=422,
++                detail="La fecha final debe ser posterior a la inicial",
++            )
++
++        try:
++            antes = {
++                "estado": orden.estado,
++                "fecha_inicio_programada": (
++                    str(orden.fecha_inicio_programada)
++                    if orden.fecha_inicio_programada else None
++                ),
++                "fecha_fin_programada": (
++                    str(orden.fecha_fin_programada)
++                    if orden.fecha_fin_programada else None
++                ),
++            }
++
++            orden.fecha_inicio_programada = fecha_inicio
++            orden.fecha_fin_programada = fecha_fin
++            orden.estado = "PLANIFICADA"
++            orden.version += 1
++            orden.actualizado_en = datetime.now(timezone.utc)
++
++            self.repositorio.agregar_historial(
++                OrdenHistorial(
++                    orden_id=orden.id,
++                    accion="PROGRAMAR_ORDEN",
++                    antes=antes,
++                    despues={
++                        "estado": orden.estado,
++                        "fecha_inicio_programada": str(fecha_inicio),
++                        "fecha_fin_programada": str(fecha_fin),
++                    },
++                    actor_id=responsable_id,
++                    motivo=motivo or "Programaci├│n inicial",
++                )
++            )
++
++            self.repositorio.guardar_cambios()
++            return orden
++
++        except Exception:
++            self.repositorio.deshacer_cambios()
++            raise
++
++    # ==========================================
++    # CANCELAR ORDEN
++    # ==========================================
++
++    def cancelar_orden(
++        self,
++        orden_id: int,
++        responsable_id: int,
++        motivo: str,
++    ):
++        orden = self.obtener_orden(orden_id)
++
++        if orden.estado in {"COMPLETADA", "CANCELADA"}:
++            raise HTTPException(
++                status_code=409,
++                detail="No se puede cancelar una orden completada o cancelada",
++            )
++
++        if not motivo or not motivo.strip():
++            raise HTTPException(
++                status_code=422,
++                detail="Debe indicar el motivo de cancelaci├│n",
++            )
++
++        try:
++            estado_anterior = orden.estado
++            cantidad_producida = orden.cantidad_producida
++
++            orden.estado = "CANCELADA"
++            orden.motivo_cancelacion = motivo.strip()
++            orden.version += 1
++            orden.actualizado_en = datetime.now(timezone.utc)
++
++            self.repositorio.agregar_historial(
++                OrdenHistorial(
++                    orden_id=orden.id,
++                    accion="CANCELAR_ORDEN",
++                    antes={
++                        "estado": estado_anterior,
++                        "cantidad_producida": str(cantidad_producida),
++                    },
++                    despues={
++                        "estado": "CANCELADA",
++                        "cantidad_producida": str(cantidad_producida),
++                    },
++                    actor_id=responsable_id,
++                    motivo=motivo.strip(),
++                )
++            )
++
++            self.repositorio.guardar_cambios()
++            return orden
++
++        except Exception:
++            self.repositorio.deshacer_cambios()
++            raise

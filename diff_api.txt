@@ -1,0 +1,159 @@
+﻿diff --git a/app/api/produccion_api.py b/app/api/produccion_api.py
+index 327683a..b9946dc 100644
+--- a/app/api/produccion_api.py
++++ b/app/api/produccion_api.py
+@@ -1,24 +1,36 @@
+ 
+ from fastapi import APIRouter, Depends, status
+ from sqlalchemy.orm import Session
+ 
+-from app.api.schemas import OrdenProduccionCrear
++from app.api.schemas import (
++    OrdenProduccionCrear,
++    CambiarPrioridadRequest,
++    ProgramarOrdenRequest,
++    CancelarOrdenRequest,
++)
++
+ from app.core.database import get_db
+ from app.core.auth_dependencies import obtener_usuario_actual
+ from app.core.permisos import validar_permiso
++
+ from app.domain.usuario import Usuario
++
+ from app.repositories.produccion_repository import ProduccionRepository
+ from app.services.produccion_service import ProduccionService
+ 
+ 
+ router = APIRouter(
+     prefix="/api/v1/produccion",
+     tags=["Producci├│n"],
+ )
+ 
+ 
++# ==========================================
++# VERIFICAR PERMISOS
++# ==========================================
++
+ def verificar_permiso_produccion(
+     usuario: Usuario,
+     db: Session,
+     accion: str,
+ ):
+@@ -142,5 +154,116 @@ def consultar_orden(
+                 }
+                 for linea in lineas
+             ],
+         },
+     }
++
++
++# ==========================================
++# CAMBIAR PRIORIDAD
++# ==========================================
++
++@router.post("/ordenes/{orden_id}/prioridad")
++def cambiar_prioridad(
++    orden_id: int,
++    datos: CambiarPrioridadRequest,
++    usuario: Usuario = Depends(obtener_usuario_actual),
++    db: Session = Depends(get_db),
++):
++    verificar_permiso_produccion(usuario, db, "PRIORIZAR")
++
++    servicio = ProduccionService(ProduccionRepository(db))
++
++    orden = servicio.cambiar_prioridad(
++        orden_id=orden_id,
++        nueva_prioridad=datos.prioridad,
++        responsable_id=usuario.id,
++        motivo=datos.motivo,
++    )
++
++    return {
++        "success": True,
++        "mensaje": "Prioridad actualizada correctamente",
++        "data": {
++            "id": orden.id,
++            "codigo": orden.codigo,
++            "prioridad": orden.prioridad,
++            "estado": orden.estado,
++            "version": orden.version,
++        },
++    }
++
++
++# ==========================================
++# PROGRAMAR ORDEN
++# ==========================================
++
++@router.post("/ordenes/{orden_id}/programacion")
++def programar_orden(
++    orden_id: int,
++    datos: ProgramarOrdenRequest,
++    usuario: Usuario = Depends(obtener_usuario_actual),
++    db: Session = Depends(get_db),
++):
++    verificar_permiso_produccion(usuario, db, "PROGRAMAR")
++
++    servicio = ProduccionService(ProduccionRepository(db))
++
++    orden = servicio.programar_orden(
++        orden_id=orden_id,
++        fecha_inicio=datos.fecha_inicio,
++        fecha_fin=datos.fecha_fin,
++        responsable_id=usuario.id,
++        motivo=datos.motivo,
++    )
++
++    return {
++        "success": True,
++        "mensaje": "Fechas de programaci├│n registradas",
++        "data": {
++            "id": orden.id,
++            "codigo": orden.codigo,
++            "estado": orden.estado,
++            "fecha_inicio_programada": orden.fecha_inicio_programada,
++            "fecha_fin_programada": orden.fecha_fin_programada,
++            "version": orden.version,
++        },
++        "advertencia": (
++            "La capacidad del taller y la disponibilidad de materiales "
++            "a├║n no han sido verificadas."
++        ),
++    }
++
++
++# ==========================================
++# CANCELAR ORDEN
++# ==========================================
++
++@router.post("/ordenes/{orden_id}/cancelar")
++def cancelar_orden(
++    orden_id: int,
++    datos: CancelarOrdenRequest,
++    usuario: Usuario = Depends(obtener_usuario_actual),
++    db: Session = Depends(get_db),
++):
++    verificar_permiso_produccion(usuario, db, "CANCELAR")
++
++    servicio = ProduccionService(ProduccionRepository(db))
++
++    orden = servicio.cancelar_orden(
++        orden_id=orden_id,
++        responsable_id=usuario.id,
++        motivo=datos.motivo,
++    )
++
++    return {
++        "success": True,
++        "mensaje": "Orden cancelada correctamente",
++        "data": {
++            "id": orden.id,
++            "codigo": orden.codigo,
++            "estado": orden.estado,
++            "motivo_cancelacion": orden.motivo_cancelacion,
++            "cantidad_producida": float(orden.cantidad_producida),
++            "version": orden.version,
++        },
++    }

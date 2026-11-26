@@ -5,18 +5,28 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import os
+
 from fastapi import FastAPI
 
-# API
+# ==========================================
+# API - ROUTERS
+# ==========================================
+
 from app.api.rol_api import router as rol_router
 from app.api.autenticacion_api import router as autenticacion_router
 from app.api.usuario_api import router as usuario_router
 from app.api.produccion_api import router as produccion_router
 
-# Base de datos
+# ==========================================
+# BASE DE DATOS
+# ==========================================
+
 from app.core.database import Base, engine
 
-# Modelos de usuarios y roles
+# ==========================================
+# MODELOS DE USUARIOS Y ROLES
+# ==========================================
+
 from app.domain.usuario import (
     Auditoria,
     Permiso,
@@ -26,7 +36,10 @@ from app.domain.usuario import (
     UsuarioRol,
 )
 
-# Modelos de autenticación
+# ==========================================
+# MODELOS DE AUTENTICACIÓN
+# ==========================================
+
 from app.domain.autenticacion import (
     CredencialUsuario,
     EventoSeguridad,
@@ -34,57 +47,111 @@ from app.domain.autenticacion import (
     TokenCuenta,
 )
 
-# Modelos de producción - HU-027
+# ==========================================
+# MODELOS DE PRODUCCIÓN - HU-027 Y HU-028
+# ==========================================
+
 from app.domain.produccion import (
     OrdenProduccion,
     OrdenProduccionLinea,
     OrdenEtapaProgramacion,
     OrdenHistorial,
     OrdenInsumoReserva,
+
+    # HU-028: ejecución y trazabilidad de etapas
+    EtapaRegistro,
+    EtapaConsumoInsumo,
+    EtapaHistorial,
 )
 
-# Manejo de errores
+# ==========================================
+# MODELOS DE COMPRAS - HU-026
+# ==========================================
+
+from app.domain.compras import (
+    ProveedorInsumo,
+    OrdenCompraInsumo,
+    OrdenCompraLinea,
+    RecepcionInsumo,
+    RecepcionInsumoLinea,
+    CompraHistorial,
+    CompraOutbox,
+)
+
+# ==========================================
+# MANEJADORES DE ERRORES
+# ==========================================
+
 from app.core.errores import registrar_manejadores
 
+# ==========================================
+# CONFIGURACIÓN DE FASTAPI
+# ==========================================
 
-# Configuración de FastAPI
 app = FastAPI(
     title=os.getenv("APP_NAME", "ClothManager API"),
-    description="API desarrollada con arquitectura de cuatro capas",
+    description=(
+        "API de ClothManager desarrollada con arquitectura "
+        "de cuatro capas."
+    ),
     version="1.0.0",
 )
 
+# ==========================================
+# CREACIÓN DE TABLAS
+# ==========================================
 
-# Crear tablas al iniciar la aplicación
 @app.on_event("startup")
 def crear_tablas():
+    """
+    Registra y crea las tablas de todos los modelos
+    importados en los módulos de dominio.
+    """
     Base.metadata.create_all(bind=engine)
 
 
-# Registrar rutas
+# ==========================================
+# REGISTRO DE RUTAS
+# ==========================================
+
 app.include_router(autenticacion_router)
 app.include_router(usuario_router)
 app.include_router(rol_router)
+
+# Producción HU-027 y HU-028; compras HU-026
 app.include_router(produccion_router)
 
-# Registrar manejadores de errores
+# ==========================================
+# MANEJADORES DE ERRORES
+# ==========================================
+
 registrar_manejadores(app)
 
 
-# Ruta principal
-@app.get("/")
+# ==========================================
+# RUTA PRINCIPAL
+# ==========================================
+
+@app.get("/", tags=["General"])
 def inicio():
     return {
         "mensaje": "ClothManager API funcionando correctamente",
         "estado": "OK",
+        "version": "1.0.0",
     }
 
 
-# Verificar estado de la API
-@app.get("/health")
+# ==========================================
+# VERIFICACIÓN DE ESTADO
+# ==========================================
+
+@app.get("/health", tags=["General"])
 def health():
     return {
         "status": "ok",
         "version": "1.0.0",
-        "environment": os.getenv("APP_ENV", "development"),
+        "environment": os.getenv(
+            "APP_ENV",
+            "development",
+        ),
     }

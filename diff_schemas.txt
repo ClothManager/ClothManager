@@ -1,0 +1,167 @@
+﻿diff --git a/app/api/schemas.py b/app/api/schemas.py
+index f5167e6..ae69399 100644
+--- a/app/api/schemas.py
++++ b/app/api/schemas.py
+@@ -106,27 +106,21 @@ class UsuarioActualizar(BaseModel):
+             raise ValueError("El correo debe tener un formato v├ílido")
+         return valor
+ 
+     @field_validator("nombre_usuario")
+     @classmethod
+-    def normalizar_nombre_usuario(
+-        cls,
+-        valor: str | None,
+-    ) -> str | None:
++    def normalizar_nombre_usuario(cls, valor: str | None) -> str | None:
+         if valor is None:
+             return None
+         valor = valor.strip().lower()
+         if not valor:
+             raise ValueError("El nombre de usuario no puede estar vac├¡o")
+         return valor
+ 
+     @field_validator("nombres", "apellidos")
+     @classmethod
+-    def limpiar_nombres_actualizados(
+-        cls,
+-        valor: str | None,
+-    ) -> str | None:
++    def limpiar_nombres_actualizados(cls, valor: str | None) -> str | None:
+         if valor is None:
+             return None
+         valor = valor.strip()
+         if not valor:
+             raise ValueError("Este campo no puede estar vac├¡o")
+@@ -142,14 +136,11 @@ class UsuarioActualizar(BaseModel):
+             raise ValueError("El ├írea indicada no est├í permitida")
+         return valor
+ 
+     @field_validator("estado")
+     @classmethod
+-    def validar_estado_actualizado(
+-        cls,
+-        valor: str | None,
+-    ) -> str | None:
++    def validar_estado_actualizado(cls, valor: str | None) -> str | None:
+         if valor is None:
+             return None
+         valor = valor.strip().upper()
+         if valor not in ESTADOS_VALIDOS:
+             raise ValueError("El estado debe ser ACTIVO o INACTIVO")
+@@ -354,42 +345,32 @@ class OrdenProduccionCrear(BaseModel):
+ 
+     @field_validator("tipo")
+     @classmethod
+     def validar_tipo(cls, valor: str) -> str:
+         valor = valor.strip().upper()
+-
+         if valor not in TIPOS_ORDEN_VALIDOS:
+             raise ValueError("El tipo debe ser PROPIA o MAQUILA")
+-
+         return valor
+ 
+     @field_validator("prioridad")
+     @classmethod
+     def validar_prioridad(cls, valor: str) -> str:
+         valor = valor.strip().upper()
+-
+         if valor not in PRIORIDADES_VALIDAS:
+             raise ValueError(
+                 "La prioridad debe ser BAJA, NORMAL, ALTA o URGENTE"
+             )
+-
+         return valor
+ 
+     @model_validator(mode="after")
+     def validar_datos_orden(self):
+-        if (
+-            self.tipo == "MAQUILA"
+-            and self.cliente_maquila_id is None
+-        ):
++        if self.tipo == "MAQUILA" and self.cliente_maquila_id is None:
+             raise ValueError(
+                 "El cliente es obligatorio para ├│rdenes de MAQUILA"
+             )
+ 
+-        if (
+-            self.tipo == "PROPIA"
+-            and self.cliente_maquila_id is not None
+-        ):
++        if self.tipo == "PROPIA" and self.cliente_maquila_id is not None:
+             raise ValueError(
+                 "Una orden PROPIA no debe tener cliente de maquila"
+             )
+ 
+         if (
+@@ -416,10 +397,71 @@ class OrdenProduccionRespuesta(BaseModel):
+     creado_en: datetime
+ 
+     model_config = ConfigDict(from_attributes=True)
+ 
+ 
++# ==========================================
++# CAMBIAR PRIORIDAD - HU-027
++# ==========================================
++
++class CambiarPrioridadRequest(BaseModel):
++    prioridad: str
++    motivo: str = Field(min_length=3, max_length=500)
++
++    @field_validator("prioridad")
++    @classmethod
++    def validar_prioridad_request(cls, valor: str) -> str:
++        valor = valor.strip().upper()
++
++        if valor not in PRIORIDADES_VALIDAS:
++            raise ValueError("Prioridad no v├ílida")
++
++        return valor
++
++    @field_validator("motivo")
++    @classmethod
++    def limpiar_motivo_prioridad(cls, valor: str) -> str:
++        valor = valor.strip()
++        if not valor:
++            raise ValueError("Debe indicar el motivo")
++        return valor
++
++
++# ==========================================
++# PROGRAMACI├ôN - HU-027
++# ==========================================
++
++class ProgramarOrdenRequest(BaseModel):
++    fecha_inicio: datetime
++    fecha_fin: datetime
++    motivo: str | None = Field(default=None, max_length=500)
++
++    @model_validator(mode="after")
++    def validar_fechas(self):
++        if self.fecha_fin <= self.fecha_inicio:
++            raise ValueError(
++                "La fecha final debe ser posterior a la inicial"
++            )
++        return self
++
++
++# ==========================================
++# CANCELACI├ôN - HU-027
++# ==========================================
++
++class CancelarOrdenRequest(BaseModel):
++    motivo: str = Field(min_length=3, max_length=500)
++
++    @field_validator("motivo")
++    @classmethod
++    def limpiar_motivo_cancelacion(cls, valor: str) -> str:
++        valor = valor.strip()
++        if not valor:
++            raise ValueError("Debe indicar el motivo de cancelaci├│n")
++        return valor
++
++
+ # ==========================================
+ # ALIAS DE COMPATIBILIDAD
+ # ==========================================
+ 
+ UsuarioCreate = UsuarioCrear
