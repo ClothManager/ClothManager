@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from app.api.precio_cliente_api import router as precio_cliente_router
 from app.api.pedido_web_api import router as pedido_web_router
 from app.api.pedido_mayorista_api import router as pedido_mayorista_router
+from app.api.pedido_whatsapp_api import router as pedido_whatsapp_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
     ClienteMayorista,
@@ -15,12 +16,14 @@ from app.domain.cliente_mayorista import (
 from app.api.precio_referencia_api import router as precio_referencia_router
 from app.domain.precio_referencia import PrecioReferencia
 from app.domain.pedido_mayorista import HistorialPedidoMayorista, PedidoMayorista, PedidoMayoristaLinea
+from app.domain.pedido_whatsapp import HistorialPedidoWhatsApp, PedidoWhatsApp, PedidoWhatsAppLinea
 from app.domain.pedido_web import (
     EventoIntegracionWeb,
     PedidoWeb,
     PedidoWebCompradorSnapshot,
     PedidoWebDireccionSnapshot,
     PedidoWebLinea,
+
 )
 from app.domain.referencia import Referencia
 from app.domain.catalogo import (
@@ -149,6 +152,7 @@ app.include_router(compra_insumo_router)
 app.include_router(precio_cliente_router)
 app.include_router(pedido_web_router)
 app.include_router(pedido_mayorista_router)
+app.include_router(pedido_whatsapp_router)
 registrar_manejadores(app)
 
 
