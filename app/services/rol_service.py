@@ -1,9 +1,11 @@
+
 import json
+
 from fastapi import HTTPException
-from app.domain.usuario import Rol
-from app.domain.usuario import Rol
-from app.repositories.rol_repository import RolRepository
+
 from app.domain.usuario import Permiso, Rol
+from app.repositories.rol_repository import RolRepository
+
 
 class RolService:
     def __init__(self, repositorio: RolRepository):
@@ -11,6 +13,7 @@ class RolService:
 
     def listar_roles(self) -> list[Rol]:
         return self.repositorio.listar()
+
     def crear_rol(
         self,
         datos: dict,
@@ -33,6 +36,7 @@ class RolService:
 
         try:
             self.repositorio.agregar(rol)
+
             self.repositorio.registrar_auditoria(
                 responsable_id=responsable_id,
                 accion="CREAR_ROL",
@@ -45,21 +49,29 @@ class RolService:
                     ensure_ascii=False,
                 ),
             )
+
             self.repositorio.guardar_cambios()
             return rol
+
         except Exception:
             self.repositorio.deshacer_cambios()
             raise
+
     def actualizar_rol(
         self,
         codigo: str,
         datos: dict,
         responsable_id: int,
     ) -> Rol:
-        rol = self.repositorio.obtener_por_codigo(codigo.strip().upper())
+        rol = self.repositorio.obtener_por_codigo(
+            codigo.strip().upper()
+        )
 
         if rol is None:
-            raise HTTPException(status_code=404, detail="Rol no encontrado")
+            raise HTTPException(
+                status_code=404,
+                detail="Rol no encontrado",
+            )
 
         cambios = {
             campo: valor
@@ -83,22 +95,30 @@ class RolService:
                 responsable_id=responsable_id,
                 accion="ACTUALIZAR_ROL",
                 despues=json.dumps(
-                    {"antes": antes, "despues": cambios},
+                    {
+                        "antes": antes,
+                        "despues": cambios,
+                    },
                     ensure_ascii=False,
                 ),
             )
+
             self.repositorio.guardar_cambios()
             return rol
+
         except Exception:
             self.repositorio.deshacer_cambios()
             raise
+
     def actualizar_permisos(
         self,
         codigo: str,
         permisos_datos: list[dict],
         responsable_id: int,
     ) -> Rol:
-        rol = self.repositorio.obtener_por_codigo(codigo.strip().upper())
+        rol = self.repositorio.obtener_por_codigo(
+            codigo.strip().upper()
+        )
 
         if rol is None:
             raise HTTPException(
@@ -107,7 +127,11 @@ class RolService:
             )
 
         claves = [
-            (p["modulo"], p["recurso"], p["accion"])
+            (
+                p["modulo"].strip().upper(),
+                p["recurso"].strip().upper(),
+                p["accion"].strip().upper(),
+            )
             for p in permisos_datos
         ]
 
@@ -120,26 +144,31 @@ class RolService:
         try:
             permisos = []
 
-            for datos in permisos_datos:
+            for modulo, recurso, accion in claves:
                 permiso = self.repositorio.obtener_permiso(
-                    modulo=datos["modulo"],
-                    recurso=datos["recurso"],
-                    accion=datos["accion"],
+                    modulo=modulo,
+                    recurso=recurso,
+                    accion=accion,
                 )
 
+                # No crear permisos automáticamente.
+                # Solo se permiten permisos previamente registrados.
                 if permiso is None:
-                    permiso = Permiso(
-                        modulo=datos["modulo"],
-                        recurso=datos["recurso"],
-                        accion=datos["accion"],
-                        activo=True,
+                    raise HTTPException(
+                        status_code=422,
+                        detail=(
+                            f"El permiso {modulo}/{recurso}/{accion} "
+                            "no existe en el catálogo autorizado."
+                        ),
                     )
-                    permiso = self.repositorio.agregar_permiso(permiso)
 
                 if not permiso.activo:
                     raise HTTPException(
                         status_code=422,
-                        detail="No se puede asignar un permiso inactivo",
+                        detail=(
+                            f"El permiso {modulo}/{recurso}/{accion} "
+                            "se encuentra inactivo."
+                        ),
                     )
 
                 permisos.append(permiso)
@@ -165,8 +194,21 @@ class RolService:
             self.repositorio.registrar_auditoria(
                 responsable_id=responsable_id,
                 accion="ACTUALIZAR_PERMISOS_ROL",
-                antes=json.dumps(anteriores, ensure_ascii=False),
-                despues=json.dumps(permisos_datos, ensure_ascii=False),
+                antes=json.dumps(
+                    anteriores,
+                    ensure_ascii=False,
+                ),
+                despues=json.dumps(
+                    [
+                        {
+                            "modulo": modulo,
+                            "recurso": recurso,
+                            "accion": accion,
+                        }
+                        for modulo, recurso, accion in claves
+                    ],
+                    ensure_ascii=False,
+                ),
             )
 
             self.repositorio.guardar_cambios()
