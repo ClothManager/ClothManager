@@ -869,7 +869,6 @@ class CompraInsumoEstadoActualizar(BaseModel):
         if len(valor) < 5:
             raise ValueError("Escribe un motivo de cancelación")
         return valor
-
 # Alias para conservar compatibilidad con los nombres anteriores.
 UsuarioCreate = UsuarioCrear
 UsuarioUpdate = UsuarioActualizar
@@ -877,15 +876,148 @@ RolCreate = RolCrear
 RolUpdate = RolActualizar
 UsuarioRolesUpdate = RolesActualizar
 RolPermisosUpdate = PermisosRolActualizar
-$schemasHU9 = @(git show HEAD:app/api/schemas.py)
-$inicioHU9 = 0
 
-for ($i = 0; $i -lt $schemasHU9.Count; $i++) {
-    if ($schemasHU9[$i] -match '^class ClienteMayoristaCrear\(') {
-        $inicioHU9 = $i
-        break
-    }
-}
+class ClienteMayoristaCrear(BaseModel):
+    tipo_documento_id: int = Field(gt=0, alias="tipoDocumentoId")
+    identificacion: str = Field(min_length=1, max_length=30)
+    nombre_razon_social: str = Field(
+        min_length=1,
+        max_length=120,
+        alias="nombreRazonSocial",
+    )
+    correo: str | None = Field(default=None, max_length=254)
+    telefono: str | None = Field(default=None, max_length=30)
+    tipo_mayorista_id: int = Field(gt=0, alias="tipoMayoristaId")
 
-$schemasHU9[$inicioHU9..($schemasHU9.Count - 1)] |
-    Add-Content -LiteralPath app/api/schemas.py -Encoding UTF8
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+    @field_validator("identificacion")
+    @classmethod
+    def limpiar_identificacion(cls, valor: str) -> str:
+        valor = valor.strip().upper()
+        if not valor:
+            raise ValueError("La identificación no puede estar vacía")
+        return valor
+
+    @field_validator("nombre_razon_social")
+    @classmethod
+    def limpiar_razon_social(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El nombre o razón social no puede estar vacío")
+        return valor
+
+    @field_validator("correo")
+    @classmethod
+    def validar_correo_cliente(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().lower()
+        if valor and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
+            raise ValueError("El correo no tiene un formato válido")
+        return valor or None
+
+    @field_validator("telefono")
+    @classmethod
+    def limpiar_telefono_cliente(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        return valor.strip() or None
+
+
+class ClienteMayoristaActualizar(BaseModel):
+    tipo_documento_id: int | None = Field(
+        default=None,
+        gt=0,
+        alias="tipoDocumentoId",
+    )
+    identificacion: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=30,
+    )
+    nombre_razon_social: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=120,
+        alias="nombreRazonSocial",
+    )
+    correo: str | None = Field(default=None, max_length=254)
+    telefono: str | None = Field(default=None, max_length=30)
+    tipo_mayorista_id: int | None = Field(
+        default=None,
+        gt=0,
+        alias="tipoMayoristaId",
+    )
+    version: int = Field(ge=1)
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+    @field_validator("identificacion")
+    @classmethod
+    def limpiar_identificacion_actualizada(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().upper()
+        if not valor:
+            raise ValueError("La identificación no puede estar vacía")
+        return valor
+
+    @field_validator("nombre_razon_social")
+    @classmethod
+    def limpiar_razon_social_actualizada(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El nombre o razón social no puede estar vacío")
+        return valor
+
+    @field_validator("correo")
+    @classmethod
+    def validar_correo_cliente_actualizado(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().lower()
+        if valor and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
+            raise ValueError("El correo no tiene un formato válido")
+        return valor or None
+
+    @field_validator("telefono")
+    @classmethod
+    def limpiar_telefono_cliente_actualizado(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        return valor.strip() or None
+
+
+class ClienteMayoristaEstadoActualizar(BaseModel):
+    estado: Literal["ACTIVO", "INACTIVO"]
+    version: int = Field(ge=1)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("estado", mode="before")
+    @classmethod
+    def normalizar_estado_cliente(cls, valor: str) -> str:
+        if isinstance(valor, str):
+            return valor.strip().upper()
+        return valor

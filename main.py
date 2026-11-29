@@ -4,7 +4,7 @@ from app.api.coleccion_api import router as coleccion_router
 from app.domain.coleccion import Coleccion
 from dotenv import load_dotenv
 from fastapi import FastAPI
-
+from app.api.precio_cliente_api import router as precio_cliente_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
     ClienteMayorista,
@@ -136,6 +136,7 @@ app.include_router(precio_referencia_router)
 app.include_router(insumos_router)
 app.include_router(referencia_insumos_router)
 app.include_router(compra_insumo_router)
+app.include_router(precio_cliente_router)
 registrar_manejadores(app)
 
 
