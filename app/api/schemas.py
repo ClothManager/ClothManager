@@ -1140,3 +1140,83 @@ class PedidoWebWebhookEntrada(BaseModel):
             return None
         valor = valor.strip()
         return valor or None
+class PedidoWhatsAppClienteEntrada(BaseModel):
+    nombre: str = Field(min_length=1, max_length=160)
+    telefono: str = Field(min_length=5, max_length=30)
+    correo: str | None = Field(default=None, max_length=254)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("nombre", "telefono")
+    @classmethod
+    def limpiar_datos_cliente_whatsapp(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El nombre y teléfono del cliente son obligatorios")
+        return valor
+
+    @field_validator("correo")
+    @classmethod
+    def normalizar_correo_whatsapp(cls, valor: str | None) -> str | None:
+        if valor is None or not valor.strip():
+            return None
+        valor = valor.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
+            raise ValueError("El correo del cliente no es válido")
+        return valor
+
+
+class PedidoWhatsAppDireccionEntrada(BaseModel):
+    destinatario: str = Field(min_length=1, max_length=160)
+    direccion: str = Field(min_length=1, max_length=200)
+    barrio: str | None = Field(default=None, max_length=100)
+    ciudad: str = Field(min_length=1, max_length=100)
+    departamento: str | None = Field(default=None, max_length=100)
+    indicaciones: str | None = Field(default=None, max_length=300)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("destinatario", "direccion", "ciudad")
+    @classmethod
+    def limpiar_direccion_whatsapp(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El dato de entrega es obligatorio")
+        return valor
+
+
+class PedidoWhatsAppLineaEntrada(BaseModel):
+    referencia_id: int = Field(gt=0, alias="referenciaId")
+    talla_id: int = Field(gt=0, alias="tallaId")
+    cantidad: Decimal = Field(gt=Decimal("0"), max_digits=12, decimal_places=3)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class PedidoWhatsAppCrear(BaseModel):
+    cliente: PedidoWhatsAppClienteEntrada
+    referencia_conversacion: str | None = Field(default=None, max_length=120, alias="referenciaConversacion")
+    metodo_entrega: Literal["DOMICILIO", "RETIRO"] = Field(alias="metodoEntrega")
+    direccion_entrega: PedidoWhatsAppDireccionEntrada | None = Field(default=None, alias="direccionEntrega")
+    lineas: list[PedidoWhatsAppLineaEntrada] = Field(min_length=1, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("referencia_conversacion")
+    @classmethod
+    def limpiar_conversacion(cls, valor: str | None) -> str | None:
+        return valor.strip() or None if valor is not None else None
+
+
+class PedidoWhatsAppCancelar(BaseModel):
+    motivo: str = Field(min_length=5, max_length=250)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("motivo")
+    @classmethod
+    def limpiar_motivo_pedido_whatsapp(cls, valor: str) -> str:
+        valor = valor.strip()
+        if len(valor) < 5:
+            raise ValueError("Indica el motivo de cancelación")
+        return valor
