@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from sqlalchemy import (
@@ -14,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 
-def fecha_actual():
+def fecha_actual() -> datetime:
     return datetime.now(timezone.utc)
 
 
@@ -33,17 +32,10 @@ class ClienteMayorista(Base):
         ),
     )
 
-    id: Mapped[int] = mapped_column(
-        Integer,
-        primary_key=True,
-        index=True,
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
     tipo_documento_id: Mapped[int] = mapped_column(
-        ForeignKey(
-            "valores_parametro.id",
-            ondelete="RESTRICT",
-        ),
+        ForeignKey("valores_parametro.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -54,7 +46,7 @@ class ClienteMayorista(Base):
     )
 
     nombre_razon_social: Mapped[str] = mapped_column(
-        String(150),
+        String(120),
         nullable=False,
     )
 
@@ -69,10 +61,7 @@ class ClienteMayorista(Base):
     )
 
     tipo_mayorista_id: Mapped[int] = mapped_column(
-        ForeignKey(
-            "valores_parametro.id",
-            ondelete="RESTRICT",
-        ),
+        ForeignKey("valores_parametro.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -95,9 +84,9 @@ class ClienteMayorista(Base):
         nullable=False,
     )
 
-    creado_por: Mapped[int] = mapped_column(
+    creado_por: Mapped[int | None] = mapped_column(
         ForeignKey("usuarios.id"),
-        nullable=False,
+        nullable=True,
     )
 
     actualizado_en: Mapped[datetime | None] = mapped_column(
@@ -106,6 +95,39 @@ class ClienteMayorista(Base):
     )
 
     actualizado_por: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id"),
+        nullable=True,
+    )
+
+
+class HistorialClasificacionCliente(Base):
+    __tablename__ = "historial_clasificacion_clientes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    cliente_id: Mapped[int] = mapped_column(
+        ForeignKey("clientes_mayoristas.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    tipo_anterior: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+    )
+
+    tipo_nuevo: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+    )
+
+    fecha_cambio: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=fecha_actual,
+        nullable=False,
+    )
+
+    cambiado_por: Mapped[int | None] = mapped_column(
         ForeignKey("usuarios.id"),
         nullable=True,
     )
