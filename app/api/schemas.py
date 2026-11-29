@@ -1,9 +1,14 @@
-
 import re
-from datetime import date, datetime
 from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from datetime import date, datetime
+from decimal import Decimal
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    field_validator,
+)
 
 
 AREAS_VALIDAS = {
@@ -16,10 +21,9 @@ AREAS_VALIDAS = {
 
 ESTADOS_VALIDOS = {"ACTIVO", "INACTIVO"}
 
+TALLAS_VALIDAS_PLAN = {"S", "M", "L", "XL", "XXL"}
+MAX_CANTIDAD_PLAN = 1_000_000
 
-# ============================================================
-# USUARIOS
-# ============================================================
 
 class DatosUsuario(BaseModel):
     nombres: str = Field(min_length=1, max_length=80)
@@ -32,40 +36,32 @@ class DatosUsuario(BaseModel):
     @classmethod
     def validar_correo(cls, valor: str) -> str:
         valor = valor.strip().lower()
-
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
             raise ValueError("El correo debe tener un formato válido")
-
         return valor
 
     @field_validator("nombre_usuario")
     @classmethod
     def normalizar_nombre_usuario(cls, valor: str) -> str:
         valor = valor.strip().lower()
-
         if not valor:
             raise ValueError("El nombre de usuario no puede estar vacío")
-
         return valor
 
     @field_validator("nombres", "apellidos")
     @classmethod
     def limpiar_nombres(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("Este campo no puede estar vacío")
-
         return valor
 
     @field_validator("area")
     @classmethod
     def validar_area(cls, valor: str) -> str:
         valor = valor.strip().upper()
-
         if valor not in AREAS_VALIDAS:
             raise ValueError("El área indicada no está permitida")
-
         return valor
 
 
@@ -82,10 +78,8 @@ class UsuarioCrear(DatosUsuario):
     @classmethod
     def validar_estado(cls, valor: str) -> str:
         valor = valor.strip().upper()
-
         if valor not in ESTADOS_VALIDOS:
             raise ValueError("El estado debe ser ACTIVO o INACTIVO")
-
         return valor
 
 
@@ -104,10 +98,8 @@ class UsuarioActualizar(BaseModel):
             return None
 
         valor = valor.strip().lower()
-
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
             raise ValueError("El correo debe tener un formato válido")
-
         return valor
 
     @field_validator("nombre_usuario")
@@ -120,10 +112,8 @@ class UsuarioActualizar(BaseModel):
             return None
 
         valor = valor.strip().lower()
-
         if not valor:
             raise ValueError("El nombre de usuario no puede estar vacío")
-
         return valor
 
     @field_validator("nombres", "apellidos")
@@ -136,10 +126,8 @@ class UsuarioActualizar(BaseModel):
             return None
 
         valor = valor.strip()
-
         if not valor:
             raise ValueError("Este campo no puede estar vacío")
-
         return valor
 
     @field_validator("area")
@@ -149,10 +137,8 @@ class UsuarioActualizar(BaseModel):
             return None
 
         valor = valor.strip().upper()
-
         if valor not in AREAS_VALIDAS:
             raise ValueError("El área indicada no está permitida")
-
         return valor
 
     @field_validator("estado")
@@ -165,10 +151,8 @@ class UsuarioActualizar(BaseModel):
             return None
 
         valor = valor.strip().upper()
-
         if valor not in ESTADOS_VALIDOS:
             raise ValueError("El estado debe ser ACTIVO o INACTIVO")
-
         return valor
 
 
@@ -193,10 +177,6 @@ class UsuarioRespuesta(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# ============================================================
-# ROLES Y PERMISOS
-# ============================================================
-
 class RolCrear(BaseModel):
     codigo: str = Field(min_length=2, max_length=40)
     nombre: str = Field(min_length=1, max_length=80)
@@ -211,10 +191,8 @@ class RolCrear(BaseModel):
     @classmethod
     def limpiar_nombre_rol(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre del rol no puede estar vacío")
-
         return valor
 
 
@@ -230,10 +208,8 @@ class RolActualizar(BaseModel):
             return None
 
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre del rol no puede estar vacío")
-
         return valor
 
 
@@ -254,12 +230,7 @@ class PermisoEntrada(BaseModel):
     @field_validator("modulo", "recurso", "accion")
     @classmethod
     def normalizar_codigo_permiso(cls, valor: str) -> str:
-        valor = valor.strip().upper()
-
-        if not valor:
-            raise ValueError("El código del permiso no puede estar vacío")
-
-        return valor
+        return valor.strip().upper()
 
 
 class PermisosRolActualizar(BaseModel):
@@ -283,10 +254,6 @@ class RolRespuesta(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-
-# ============================================================
-# AUTENTICACIÓN Y RECUPERACIÓN DE CUENTA
-# ============================================================
 
 class ActivarCredenciales(BaseModel):
     token: str = Field(min_length=20, max_length=200)
@@ -314,10 +281,8 @@ class SolicitarRecuperacionRequest(BaseModel):
     @classmethod
     def validar_correo_recuperacion(cls, valor: str) -> str:
         valor = valor.strip().lower()
-
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
             raise ValueError("El correo debe tener un formato válido")
-
         return valor
 
 
@@ -335,22 +300,6 @@ class TokenRespuesta(BaseModel):
     nombre_usuario: str
 
 
-# ============================================================
-# ALIAS DE COMPATIBILIDAD
-# ============================================================
-
-UsuarioCreate = UsuarioCrear
-UsuarioUpdate = UsuarioActualizar
-RolCreate = RolCrear
-RolUpdate = RolActualizar
-UsuarioRolesUpdate = RolesActualizar
-RolPermisosUpdate = PermisosRolActualizar
-
-
-# ============================================================
-# COLORES Y TALLAS
-# ============================================================
-
 class ColorCrear(BaseModel):
     nombre: str = Field(min_length=2, max_length=60)
 
@@ -358,10 +307,8 @@ class ColorCrear(BaseModel):
     @classmethod
     def limpiar_nombre_color(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
-
         return valor
 
 
@@ -373,10 +320,8 @@ class ColorActualizar(BaseModel):
     @classmethod
     def limpiar_nombre_color_actualizado(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
-
         return valor
 
 
@@ -409,16 +354,10 @@ class ColorEstadoActualizar(BaseModel):
     @classmethod
     def limpiar_motivo(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El motivo no puede estar vacío")
-
         return valor
 
-
-# ============================================================
-# CATÁLOGOS
-# ============================================================
 
 class CatalogoCrear(BaseModel):
     codigo: str = Field(min_length=2, max_length=40)
@@ -429,20 +368,16 @@ class CatalogoCrear(BaseModel):
     @classmethod
     def normalizar_codigo_catalogo(cls, valor: str) -> str:
         valor = valor.strip().upper()
-
         if not valor:
             raise ValueError("El código no puede estar vacío")
-
         return valor
 
     @field_validator("nombre")
     @classmethod
     def limpiar_nombre_catalogo(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
-
         return valor
 
 
@@ -455,10 +390,8 @@ class CatalogoActualizar(BaseModel):
     @classmethod
     def limpiar_nombre_catalogo_actualizado(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
-
         return valor
 
 
@@ -471,16 +404,10 @@ class CatalogoEstadoActualizar(BaseModel):
     @classmethod
     def limpiar_motivo_catalogo(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El motivo no puede estar vacío")
-
         return valor
 
-
-# ============================================================
-# VALORES DE PARÁMETROS
-# ============================================================
 
 class ValorParametroCrear(BaseModel):
     codigo: str = Field(min_length=1, max_length=40)
@@ -491,20 +418,16 @@ class ValorParametroCrear(BaseModel):
     @classmethod
     def normalizar_codigo_valor(cls, valor: str) -> str:
         valor = valor.strip().upper()
-
         if not valor:
             raise ValueError("El código no puede estar vacío")
-
         return valor
 
     @field_validator("nombre")
     @classmethod
     def limpiar_nombre_valor(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
-
         return valor
 
 
@@ -517,10 +440,8 @@ class ValorParametroActualizar(BaseModel):
     @classmethod
     def limpiar_nombre_valor_actualizado(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
-
         return valor
 
 
@@ -533,16 +454,10 @@ class ValorParametroEstadoActualizar(BaseModel):
     @classmethod
     def limpiar_motivo_valor(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El motivo no puede estar vacío")
-
         return valor
 
-
-# ============================================================
-# COLECCIONES
-# ============================================================
 
 class ColeccionCrear(BaseModel):
     nombre: str = Field(min_length=1, max_length=100)
@@ -556,10 +471,8 @@ class ColeccionCrear(BaseModel):
     @classmethod
     def limpiar_nombre_coleccion(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
-
         return valor
 
 
@@ -583,10 +496,8 @@ class ColeccionActualizar(BaseModel):
             return None
 
         valor = valor.strip()
-
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
-
         return valor
 
     @field_validator("estado")
@@ -599,16 +510,10 @@ class ColeccionActualizar(BaseModel):
             return None
 
         valor = valor.strip().upper()
-
         if valor not in {"EN_CURSO", "COMPLETADA"}:
             raise ValueError("El estado debe ser EN_CURSO o COMPLETADA")
-
         return valor
 
-
-# ============================================================
-# REFERENCIAS
-# ============================================================
 
 class ReferenciaCrear(BaseModel):
     codigo: str = Field(min_length=1, max_length=30)
@@ -619,24 +524,18 @@ class ReferenciaCrear(BaseModel):
 
     @field_validator("codigo")
     @classmethod
-    def normalizar_codigo(cls, valor: str) -> str:
+    def normalizar_codigo_referencia(cls, valor: str) -> str:
         valor = valor.strip().upper()
-
         if not valor:
             raise ValueError("El código no puede estar vacío")
-
         return valor
 
     @field_validator("nombre_referencia")
     @classmethod
-    def limpiar_nombre(cls, valor: str) -> str:
+    def limpiar_nombre_referencia(cls, valor: str) -> str:
         valor = valor.strip()
-
         if not valor:
-            raise ValueError(
-                "El nombre de referencia no puede estar vacío"
-            )
-
+            raise ValueError("El nombre de referencia no puede estar vacío")
         return valor
 
 
@@ -677,164 +576,316 @@ class ReferenciaRespuesta(BaseModel):
     version: int
 
     model_config = ConfigDict(from_attributes=True)
-class ClienteMayoristaCrear(BaseModel):
-    tipo_documento_id: int = Field(
-        gt=0,
-        alias="tipoDocumentoId",
-    )
-    identificacion: str = Field(
-        min_length=1,
-        max_length=30,
-    )
-    nombre_razon_social: str = Field(
-        min_length=1,
-        max_length=120,
-        alias="nombreRazonSocial",
-    )
-    correo: str | None = Field(
-        default=None,
-        max_length=254,
-    )
-    telefono: str | None = Field(
-        default=None,
-        max_length=30,
-    )
-    tipo_mayorista_id: int = Field(
-        gt=0,
-        alias="tipoMayoristaId",
+
+
+class CantidadesTallaActualizar(BaseModel):
+    cantidades_planeadas: dict[str, StrictInt] = Field(
+        default_factory=dict,
+        alias="cantidadesPlaneadas",
     )
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
 
-    @field_validator("identificacion")
+    @field_validator("cantidades_planeadas")
     @classmethod
-    def limpiar_identificacion(cls, valor: str) -> str:
+    def validar_cantidades(
+        cls,
+        valores: dict[str, int],
+    ) -> dict[str, int]:
+        normalizadas: dict[str, int] = {}
+
+        for talla, cantidad in valores.items():
+            codigo_talla = talla.strip().upper()
+
+            if codigo_talla not in TALLAS_VALIDAS_PLAN:
+                raise ValueError(
+                    "Solo se permiten las tallas S, M, L, XL y XXL"
+                )
+
+            if codigo_talla in normalizadas:
+                raise ValueError(f"La talla {codigo_talla} está repetida")
+
+            if cantidad < 0:
+                raise ValueError("Las cantidades no pueden ser negativas")
+
+            if cantidad > MAX_CANTIDAD_PLAN:
+                raise ValueError("La cantidad supera el límite permitido")
+
+            normalizadas[codigo_talla] = cantidad
+
+        return normalizadas
+class PreciosReferenciaActualizar(BaseModel):
+    costo_produccion: Decimal = Field(
+        ge=Decimal("0"),
+        max_digits=12,
+        decimal_places=2,
+        alias="costoProduccion",
+    )
+    precio_detal: Decimal = Field(
+        ge=Decimal("0"),
+        max_digits=12,
+        decimal_places=2,
+        alias="precioDetal",
+    )
+    precio_mayorista_nacional: Decimal = Field(
+        ge=Decimal("0"),
+        max_digits=12,
+        decimal_places=2,
+        alias="precioMayoristaNacional",
+    )
+    precio_mayorista_exportacion: Decimal = Field(
+        ge=Decimal("0"),
+        max_digits=12,
+        decimal_places=2,
+        alias="precioMayoristaExportacion",
+    )
+    moneda: str = Field(
+        min_length=3,
+        max_length=3,
+    )
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+    @field_validator("moneda")
+    @classmethod
+    def normalizar_moneda(cls, valor: str) -> str:
+        valor = valor.strip().upper()
+
+        if not re.fullmatch(r"[A-Z]{3}", valor):
+            raise ValueError(
+                "La moneda debe ser un código de tres letras, como COP o USD"
+            )
+
+        return valor
+class InsumoCrear(BaseModel):
+    codigo: str = Field(min_length=1, max_length=30)
+    nombre: str = Field(min_length=1, max_length=100)
+    tipo_insumo_id: int = Field(gt=0, alias="tipoInsumoId")
+    unidad_medida_id: int = Field(gt=0, alias="unidadMedidaId")
+    costo_referencia: Decimal | None = Field(
+        default=None,
+        ge=Decimal("0"),
+        max_digits=12,
+        decimal_places=2,
+        alias="costoReferencia",
+    )
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+    @field_validator("codigo")
+    @classmethod
+    def normalizar_codigo_insumo(cls, valor: str) -> str:
         valor = valor.strip().upper()
         if not valor:
-            raise ValueError("La identificación no puede estar vacía")
+            raise ValueError("El código no puede estar vacío")
         return valor
 
-    @field_validator("nombre_razon_social")
+    @field_validator("nombre")
     @classmethod
-    def limpiar_razon_social(cls, valor: str) -> str:
+    def limpiar_nombre_insumo(cls, valor: str) -> str:
         valor = valor.strip()
         if not valor:
-            raise ValueError("El nombre o razón social no puede estar vacío")
+            raise ValueError("El nombre no puede estar vacío")
+        return valor
+
+
+class RequerimientoInsumoEntrada(BaseModel):
+    insumo_id: int = Field(gt=0, alias="insumoId")
+    cantidad: Decimal = Field(
+        gt=Decimal("0"),
+        max_digits=12,
+        decimal_places=3,
+    )
+    unidad_medida_id: int = Field(gt=0, alias="unidadMedidaId")
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+class RequerimientosInsumoActualizar(BaseModel):
+    base_calculo: Literal["POR_UNIDAD", "POR_LOTE"] = Field(
+        alias="baseCalculo"
+    )
+    insumos: list[RequerimientoInsumoEntrada] = Field(
+        default_factory=list,
+        max_length=100,
+    )
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+    @field_validator("insumos")
+    @classmethod
+    def validar_insumos_sin_duplicados(
+        cls,
+        valores: list[RequerimientoInsumoEntrada],
+    ) -> list[RequerimientoInsumoEntrada]:
+        ids = [item.insumo_id for item in valores]
+
+        if len(ids) != len(set(ids)):
+            raise ValueError(
+                "No se puede repetir un insumo en la misma base de cálculo"
+            )
+
+        return valores
+class ProveedorCrear(BaseModel):
+    identificacion: str = Field(min_length=3, max_length=30)
+    nombre_razon_social: str = Field(min_length=2, max_length=120)
+    telefono: str | None = Field(default=None, max_length=30)
+    correo: str | None = Field(default=None, max_length=254)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("identificacion", "nombre_razon_social")
+    @classmethod
+    def limpiar_texto_proveedor(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El campo no puede estar vacío")
         return valor
 
     @field_validator("correo")
     @classmethod
-    def limpiar_correo_cliente(
+    def normalizar_correo_proveedor(
         cls,
         valor: str | None,
     ) -> str | None:
         if valor is None:
             return None
         valor = valor.strip().lower()
-        return valor or None
-
-    @field_validator("telefono")
-    @classmethod
-    def limpiar_telefono_cliente(
-        cls,
-        valor: str | None,
-    ) -> str | None:
-        if valor is None:
-            return None
-        valor = valor.strip()
+        if valor and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
+            raise ValueError("El correo no tiene un formato válido")
         return valor or None
 
 
-class ClienteMayoristaActualizar(BaseModel):
-    tipo_documento_id: int | None = Field(
-        default=None,
-        gt=0,
-        alias="tipoDocumentoId",
+class CompraInsumoLineaCrear(BaseModel):
+    insumo_id: int = Field(gt=0, alias="insumoId")
+    cantidad_solicitada: Decimal = Field(
+        gt=Decimal("0"),
+        max_digits=12,
+        decimal_places=3,
+        alias="cantidadSolicitada",
     )
-    identificacion: str | None = Field(
-        default=None,
+    unidad_medida_id: int = Field(gt=0, alias="unidadMedidaId")
+    costo_unitario: Decimal = Field(
+        ge=Decimal("0"),
+        max_digits=12,
+        decimal_places=2,
+        alias="costoUnitario",
+    )
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+
+class CompraInsumoCrear(BaseModel):
+    proveedor_id: int = Field(gt=0, alias="proveedorId")
+    fecha_compra: date = Field(alias="fechaCompra")
+    lineas: list[CompraInsumoLineaCrear] = Field(
         min_length=1,
-        max_length=30,
+        max_length=100,
     )
-    nombre_razon_social: str | None = Field(
-        default=None,
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+
+class RecepcionInsumoLineaEntrada(BaseModel):
+    compra_detalle_id: int = Field(gt=0, alias="compraDetalleId")
+    cantidad_recibida: Decimal = Field(
+        ge=Decimal("0"),
+        max_digits=12,
+        decimal_places=3,
+        alias="cantidadRecibida",
+    )
+    unidad_medida_id: int = Field(gt=0, alias="unidadMedidaId")
+    novedad: str | None = Field(default=None, max_length=250)
+
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+    @field_validator("novedad")
+    @classmethod
+    def limpiar_novedad(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
+
+
+class RecepcionInsumoCrear(BaseModel):
+    lineas: list[RecepcionInsumoLineaEntrada] = Field(
         min_length=1,
-        max_length=120,
-        alias="nombreRazonSocial",
+        max_length=100,
     )
-    correo: str | None = Field(
-        default=None,
-        max_length=254,
-    )
-    telefono: str | None = Field(
-        default=None,
-        max_length=30,
-    )
-    tipo_mayorista_id: int | None = Field(
-        default=None,
-        gt=0,
-        alias="tipoMayoristaId",
-    )
-    version: int = Field(ge=1)
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
 
-    @field_validator("identificacion")
+    @field_validator("lineas")
     @classmethod
-    def limpiar_identificacion_actualizada(
+    def evitar_lineas_repetidas(
         cls,
-        valor: str | None,
-    ) -> str | None:
-        if valor is None:
-            return None
-        valor = valor.strip().upper()
-        if not valor:
-            raise ValueError("La identificación no puede estar vacía")
-        return valor
+        valores: list[RecepcionInsumoLineaEntrada],
+    ) -> list[RecepcionInsumoLineaEntrada]:
+        ids = [linea.compra_detalle_id for linea in valores]
+        if len(ids) != len(set(ids)):
+            raise ValueError(
+                "No se puede repetir una línea de compra en la recepción"
+            )
+        return valores
 
-    @field_validator("nombre_razon_social")
+
+class CompraInsumoEstadoActualizar(BaseModel):
+    estado: Literal["CANCELADA"]
+    motivo: str = Field(min_length=5, max_length=250)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("motivo")
     @classmethod
-    def limpiar_razon_social_actualizada(
-        cls,
-        valor: str | None,
-    ) -> str | None:
-        if valor is None:
-            return None
+    def limpiar_motivo_cancelacion(cls, valor: str) -> str:
         valor = valor.strip()
-        if not valor:
-            raise ValueError("El nombre o razón social no puede estar vacío")
+        if len(valor) < 5:
+            raise ValueError("Escribe un motivo de cancelación")
         return valor
 
-    @field_validator("correo")
-    @classmethod
-    def limpiar_correo_actualizado(
-        cls,
-        valor: str | None,
-    ) -> str | None:
-        if valor is None:
-            return None
-        valor = valor.strip().lower()
-        return valor or None
+# Alias para conservar compatibilidad con los nombres anteriores.
+UsuarioCreate = UsuarioCrear
+UsuarioUpdate = UsuarioActualizar
+RolCreate = RolCrear
+RolUpdate = RolActualizar
+UsuarioRolesUpdate = RolesActualizar
+RolPermisosUpdate = PermisosRolActualizar
+$schemasHU9 = @(git show HEAD:app/api/schemas.py)
+$inicioHU9 = 0
 
-    @field_validator("telefono")
-    @classmethod
-    def limpiar_telefono_actualizado(
-        cls,
-        valor: str | None,
-    ) -> str | None:
-        if valor is None:
-            return None
-        valor = valor.strip()
-        return valor or None
+for ($i = 0; $i -lt $schemasHU9.Count; $i++) {
+    if ($schemasHU9[$i] -match '^class ClienteMayoristaCrear\(') {
+        $inicioHU9 = $i
+        break
+    }
+}
 
-
-class ClienteMayoristaEstadoActualizar(BaseModel):
-    estado: Literal["ACTIVO", "INACTIVO"]
-    version: int = Field(ge=1)
-
-    @field_validator("estado", mode="before")
-    @classmethod
-    def normalizar_estado_cliente(cls, valor: str) -> str:
-        if isinstance(valor, str):
-            return valor.strip().upper()
-        return valor
+$schemasHU9[$inicioHU9..($schemasHU9.Count - 1)] |
+    Add-Content -LiteralPath app/api/schemas.py -Encoding UTF8
