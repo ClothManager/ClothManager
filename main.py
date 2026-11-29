@@ -83,6 +83,8 @@ from app.api.insumo_api import (
 )
 from app.domain.insumo import Insumo, RequerimientoInsumoReferencia
 
+from app.api.pedido_consulta_api import router as pedido_consulta_router
+
 load_dotenv()
 
 app = FastAPI(
@@ -153,6 +155,7 @@ app.include_router(precio_cliente_router)
 app.include_router(pedido_web_router)
 app.include_router(pedido_mayorista_router)
 app.include_router(pedido_whatsapp_router)
+app.include_router(pedido_consulta_router)
 registrar_manejadores(app)
 
 
