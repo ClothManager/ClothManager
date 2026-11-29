@@ -4,6 +4,11 @@ from app.api.coleccion_api import router as coleccion_router
 from app.domain.coleccion import Coleccion
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from app.api.cliente_mayorista_api import router as cliente_mayorista_router
+from app.domain.cliente_mayorista import (
+    ClienteMayorista,
+    HistorialClasificacionCliente,
+)
 from app.domain.referencia import Referencia
 from app.domain.catalogo import (
     AuditoriaCatalogo,
@@ -106,6 +111,7 @@ app.include_router(catalogo_router)
 app.include_router(coleccion_router)
 app.include_router(referencia_router)
 app.include_router(coleccion_referencias_router)
+app.include_router(cliente_mayorista_router)
 registrar_manejadores(app)
 
 

@@ -1,6 +1,7 @@
 
 import re
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -676,3 +677,164 @@ class ReferenciaRespuesta(BaseModel):
     version: int
 
     model_config = ConfigDict(from_attributes=True)
+class ClienteMayoristaCrear(BaseModel):
+    tipo_documento_id: int = Field(
+        gt=0,
+        alias="tipoDocumentoId",
+    )
+    identificacion: str = Field(
+        min_length=1,
+        max_length=30,
+    )
+    nombre_razon_social: str = Field(
+        min_length=1,
+        max_length=120,
+        alias="nombreRazonSocial",
+    )
+    correo: str | None = Field(
+        default=None,
+        max_length=254,
+    )
+    telefono: str | None = Field(
+        default=None,
+        max_length=30,
+    )
+    tipo_mayorista_id: int = Field(
+        gt=0,
+        alias="tipoMayoristaId",
+    )
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @field_validator("identificacion")
+    @classmethod
+    def limpiar_identificacion(cls, valor: str) -> str:
+        valor = valor.strip().upper()
+        if not valor:
+            raise ValueError("La identificación no puede estar vacía")
+        return valor
+
+    @field_validator("nombre_razon_social")
+    @classmethod
+    def limpiar_razon_social(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El nombre o razón social no puede estar vacío")
+        return valor
+
+    @field_validator("correo")
+    @classmethod
+    def limpiar_correo_cliente(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().lower()
+        return valor or None
+
+    @field_validator("telefono")
+    @classmethod
+    def limpiar_telefono_cliente(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
+
+
+class ClienteMayoristaActualizar(BaseModel):
+    tipo_documento_id: int | None = Field(
+        default=None,
+        gt=0,
+        alias="tipoDocumentoId",
+    )
+    identificacion: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=30,
+    )
+    nombre_razon_social: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=120,
+        alias="nombreRazonSocial",
+    )
+    correo: str | None = Field(
+        default=None,
+        max_length=254,
+    )
+    telefono: str | None = Field(
+        default=None,
+        max_length=30,
+    )
+    tipo_mayorista_id: int | None = Field(
+        default=None,
+        gt=0,
+        alias="tipoMayoristaId",
+    )
+    version: int = Field(ge=1)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @field_validator("identificacion")
+    @classmethod
+    def limpiar_identificacion_actualizada(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().upper()
+        if not valor:
+            raise ValueError("La identificación no puede estar vacía")
+        return valor
+
+    @field_validator("nombre_razon_social")
+    @classmethod
+    def limpiar_razon_social_actualizada(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El nombre o razón social no puede estar vacío")
+        return valor
+
+    @field_validator("correo")
+    @classmethod
+    def limpiar_correo_actualizado(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().lower()
+        return valor or None
+
+    @field_validator("telefono")
+    @classmethod
+    def limpiar_telefono_actualizado(
+        cls,
+        valor: str | None,
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
+
+
+class ClienteMayoristaEstadoActualizar(BaseModel):
+    estado: Literal["ACTIVO", "INACTIVO"]
+    version: int = Field(ge=1)
+
+    @field_validator("estado", mode="before")
+    @classmethod
+    def normalizar_estado_cliente(cls, valor: str) -> str:
+        if isinstance(valor, str):
+            return valor.strip().upper()
+        return valor
