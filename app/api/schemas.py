@@ -1140,6 +1140,64 @@ class PedidoWebWebhookEntrada(BaseModel):
             return None
         valor = valor.strip()
         return valor or None
+# HU13: pedidos mayoristas con líneas disponibles y de preventa
+class PedidoMayoristaLineaEntrada(BaseModel):
+    referencia_id: int = Field(gt=0, alias="referenciaId")
+    color_id: int = Field(gt=0, alias="colorId")
+    modalidad: Literal["DISPONIBLE", "PREVENTA"]
+    coleccion_id: int | None = Field(default=None, gt=0, alias="coleccionId")
+    cantidades_por_talla: dict[str, StrictInt] = Field(alias="cantidadesPorTalla")
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("cantidades_por_talla")
+    @classmethod
+    def validar_cantidades_mayoristas(cls, valor: dict[str, int]) -> dict[str, int]:
+        permitidas = {"S", "M", "L", "XL", "XXL"}
+        if set(valor) - permitidas:
+            raise ValueError("Solo se permiten tallas S, M, L, XL y XXL")
+        if any(cantidad < 0 for cantidad in valor.values()):
+            raise ValueError("Las cantidades no pueden ser negativas")
+        if not any(cantidad > 0 for cantidad in valor.values()):
+            raise ValueError("Al menos una talla debe tener cantidad mayor que cero")
+        return valor
+
+
+class PedidoMayoristaCrear(BaseModel):
+    cliente_id: int = Field(gt=0, alias="clienteId")
+    moneda: str = Field(min_length=3, max_length=3)
+    fecha_requerida: date | None = Field(default=None, alias="fechaRequerida")
+    idempotency_key: str = Field(min_length=8, max_length=100, alias="idempotencyKey")
+    lineas: list[PedidoMayoristaLineaEntrada] = Field(min_length=1, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("moneda")
+    @classmethod
+    def normalizar_moneda_mayorista(cls, valor: str) -> str:
+        return valor.strip().upper()
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def normalizar_idempotencia_mayorista(cls, valor: str) -> str:
+        valor = valor.strip()
+        if len(valor) < 8:
+            raise ValueError("La clave de idempotencia debe tener al menos 8 caracteres")
+        return valor
+
+
+class PedidoMayoristaActualizar(BaseModel):
+    cliente_id: int = Field(gt=0, alias="clienteId")
+    moneda: str = Field(min_length=3, max_length=3)
+    fecha_requerida: date | None = Field(default=None, alias="fechaRequerida")
+    lineas: list[PedidoMayoristaLineaEntrada] = Field(min_length=1, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("moneda")
+    @classmethod
+    def normalizar_moneda_mayorista_actualizar(cls, valor: str) -> str:
+        return valor.strip().upper()
 class PedidoWhatsAppClienteEntrada(BaseModel):
     nombre: str = Field(min_length=1, max_length=160)
     telefono: str = Field(min_length=5, max_length=30)
