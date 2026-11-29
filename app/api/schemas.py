@@ -869,6 +869,7 @@ class CompraInsumoEstadoActualizar(BaseModel):
         if len(valor) < 5:
             raise ValueError("Escribe un motivo de cancelación")
         return valor
+
 # Alias para conservar compatibilidad con los nombres anteriores.
 UsuarioCreate = UsuarioCrear
 UsuarioUpdate = UsuarioActualizar
@@ -876,3 +877,15 @@ RolCreate = RolCrear
 RolUpdate = RolActualizar
 UsuarioRolesUpdate = RolesActualizar
 RolPermisosUpdate = PermisosRolActualizar
+$schemasHU9 = @(git show HEAD:app/api/schemas.py)
+$inicioHU9 = 0
+
+for ($i = 0; $i -lt $schemasHU9.Count; $i++) {
+    if ($schemasHU9[$i] -match '^class ClienteMayoristaCrear\(') {
+        $inicioHU9 = $i
+        break
+    }
+}
+
+$schemasHU9[$inicioHU9..($schemasHU9.Count - 1)] |
+    Add-Content -LiteralPath app/api/schemas.py -Encoding UTF8
