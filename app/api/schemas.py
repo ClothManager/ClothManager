@@ -1021,3 +1021,122 @@ class ClienteMayoristaEstadoActualizar(BaseModel):
         if isinstance(valor, str):
             return valor.strip().upper()
         return valor
+# HU11: recepción local de pedidos pagados desde WooCommerce
+class PedidoWebCompradorEntrada(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=30)
+    externalCustomerId: str | None = Field(default=None, max_length=100)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def limpiar_nombre_comprador(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El nombre del comprador es obligatorio")
+        return valor
+
+    @field_validator("email")
+    @classmethod
+    def normalizar_correo_comprador(cls, valor: str | None) -> str | None:
+        if valor is None or not valor.strip():
+            return None
+        valor = valor.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
+            raise ValueError("El correo del comprador no es válido")
+        return valor
+
+
+class PedidoWebDireccionEntrada(BaseModel):
+    recipient: str = Field(min_length=1, max_length=160)
+    addressLine1: str = Field(min_length=1, max_length=200)
+    addressLine2: str | None = Field(default=None, max_length=200)
+    neighborhood: str | None = Field(default=None, max_length=100)
+    city: str = Field(min_length=1, max_length=100)
+    department: str | None = Field(default=None, max_length=100)
+    country: str = Field(min_length=1, max_length=100)
+    postalCode: str | None = Field(default=None, max_length=20)
+    phone: str | None = Field(default=None, max_length=30)
+    deliveryNote: str | None = Field(default=None, max_length=300)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("recipient", "addressLine1", "city", "country")
+    @classmethod
+    def limpiar_campos_direccion(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("Este dato de entrega es obligatorio")
+        return valor
+
+
+class PedidoWebLineaEntrada(BaseModel):
+    lineId: str | None = Field(default=None, max_length=100)
+    sku: str = Field(min_length=1, max_length=50)
+    name: str = Field(min_length=1, max_length=150)
+    color: str | None = Field(default=None, max_length=60)
+    size: str | None = Field(default=None, max_length=10)
+    quantity: Decimal = Field(gt=Decimal("0"), max_digits=12, decimal_places=3)
+    unitPrice: Decimal = Field(ge=Decimal("0"), max_digits=18, decimal_places=2)
+    discount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), max_digits=18, decimal_places=2)
+    tax: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), max_digits=18, decimal_places=2)
+    lineTotal: Decimal = Field(ge=Decimal("0"), max_digits=18, decimal_places=2)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("sku", "name")
+    @classmethod
+    def limpiar_dato_linea(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El SKU y el nombre son obligatorios")
+        return valor
+
+
+class PedidoWebTotalesEntrada(BaseModel):
+    subtotal: Decimal = Field(ge=Decimal("0"), max_digits=18, decimal_places=2)
+    discount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), max_digits=18, decimal_places=2)
+    tax: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), max_digits=18, decimal_places=2)
+    shipping: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), max_digits=18, decimal_places=2)
+    total: Decimal = Field(ge=Decimal("0"), max_digits=18, decimal_places=2)
+    paid: Decimal = Field(ge=Decimal("0"), max_digits=18, decimal_places=2)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class PedidoWebWebhookEntrada(BaseModel):
+    platform: Literal["WOOCOMMERCE"]
+    eventId: str | None = Field(default=None, max_length=120)
+    orderId: str = Field(min_length=1, max_length=100)
+    createdAt: datetime
+    paymentStatus: str = Field(min_length=1, max_length=40)
+    currency: str = Field(min_length=3, max_length=3)
+    customer: PedidoWebCompradorEntrada
+    shippingAddress: PedidoWebDireccionEntrada | None = None
+    items: list[PedidoWebLineaEntrada] = Field(min_length=1, max_length=100)
+    totals: PedidoWebTotalesEntrada
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("orderId", "paymentStatus", "currency")
+    @classmethod
+    def normalizar_campos_pedido(cls, valor: str) -> str:
+        valor = valor.strip().upper() if valor != valor.strip() else valor
+        if not valor:
+            raise ValueError("El dato es obligatorio")
+        return valor
+
+    @field_validator("currency")
+    @classmethod
+    def normalizar_moneda_pedido(cls, valor: str) -> str:
+        return valor.strip().upper()
+
+    @field_validator("eventId")
+    @classmethod
+    def limpiar_evento_pedido(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
