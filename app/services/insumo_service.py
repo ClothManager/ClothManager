@@ -42,9 +42,6 @@ class InsumoService:
         recurso: str,
         accion: str,
     ) -> None:
-        if self.repositorio.es_administrador(usuario_id):
-            return
-
         validar_permiso(
             db=self.repositorio.db,
             usuario_id=usuario_id,

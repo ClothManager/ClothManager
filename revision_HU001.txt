@@ -1,0 +1,432 @@
+﻿diff --git a/app/api/autenticacion_api.py b/app/api/autenticacion_api.py
+index 0e8f82e..c99f7a6 100644
+--- a/app/api/autenticacion_api.py
++++ b/app/api/autenticacion_api.py
+@@ -1,3 +1,6 @@
++
++import os
++
+ from fastapi import APIRouter, Depends, HTTPException, Request, status
+ from sqlalchemy.orm import Session
+ 
+@@ -20,12 +23,16 @@ from app.domain.usuario import Usuario
+ from app.repositories.autenticacion_repository import AutenticacionRepository
+ from app.services.autenticacion_service import AutenticacionService
+ 
++
+ router = APIRouter(
+     prefix="/api/v1/autenticacion",
+     tags=["Autenticaci├│n"],
+ )
+ 
+ 
++# ---------------------------------------------------------
++# SOLICITAR ACTIVACI├ôN DE CREDENCIALES
++# ---------------------------------------------------------
+ @router.post(
+     "/usuarios/{usuario_id}/activacion",
+     status_code=status.HTTP_202_ACCEPTED,
+@@ -39,26 +46,52 @@ def solicitar_activacion(
+     servicio = AutenticacionService(repositorio)
+ 
+     usuario = repositorio.obtener_usuario_por_id(usuario_id)
++
+     if usuario is None:
+-        from fastapi import HTTPException
+-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
++        raise HTTPException(
++            status_code=status.HTTP_404_NOT_FOUND,
++            detail="Usuario no encontrado",
++        )
+ 
+     token = servicio.crear_token_activacion(usuario_id)
++
++    # Enviar mediante el mecanismo de correo configurado.
+     enviar_token_activacion(usuario.correo, token)
+ 
+-    return {
+-        "mensaje": "Si el usuario puede activarse, se envi├│ la instrucci├│n",
++    respuesta = {
++        "mensaje": "Solicitud de activaci├│n procesada correctamente",
+         "success": True,
+     }
+ 
++    # SOLO PARA DESARROLLO LOCAL.
++    # Nunca habilitar esta opci├│n en producci├│n.
++    mostrar_token = (
++        os.getenv("DEBUG_ACTIVATION_TOKENS", "false").lower() == "true"
++    )
++
++    if mostrar_token:
++        respuesta["token_activacion"] = token
++        respuesta["modo"] = "DESARROLLO"
++
++    return respuesta
++
+ 
++# ---------------------------------------------------------
++# ACTIVAR CREDENCIALES
++# ---------------------------------------------------------
+ @router.post("/activar")
+ def activar_credenciales(
+     datos: ActivarCredenciales,
+     db: Session = Depends(get_db),
+ ):
+-    servicio = AutenticacionService(AutenticacionRepository(db))
+-    servicio.activar_credenciales(datos.token, datos.contrasena)
++    servicio = AutenticacionService(
++        AutenticacionRepository(db)
++    )
++
++    servicio.activar_credenciales(
++        datos.token,
++        datos.contrasena,
++    )
+ 
+     return {
+         "mensaje": "Credenciales activadas correctamente",
+@@ -66,6 +99,9 @@ def activar_credenciales(
+     }
+ 
+ 
++# ---------------------------------------------------------
++# INICIAR SESI├ôN
++# ---------------------------------------------------------
+ @router.post("/login")
+ def iniciar_sesion(
+     datos: LoginRequest,
+@@ -87,6 +123,11 @@ def iniciar_sesion(
+         "data": resultado,
+         "success": True,
+     }
++
++
++# ---------------------------------------------------------
++# CONSULTAR USUARIO AUTENTICADO
++# ---------------------------------------------------------
+ @router.get("/me")
+ def obtener_mi_usuario(
+     usuario: Usuario = Depends(obtener_usuario_actual),
+@@ -103,6 +144,11 @@ def obtener_mi_usuario(
+         },
+         "success": True,
+     }
++
++
++# ---------------------------------------------------------
++# RENOVAR SESI├ôN
++# ---------------------------------------------------------
+ @router.post("/renovacion")
+ def renovar_sesion(
+     datos: RenovarSesionRequest,
+@@ -112,13 +158,20 @@ def renovar_sesion(
+         AutenticacionRepository(db)
+     )
+ 
+-    resultado = servicio.renovar_sesion(datos.refresh_token)
++    resultado = servicio.renovar_sesion(
++        datos.refresh_token
++    )
+ 
+     return {
+         "mensaje": "Sesi├│n renovada correctamente",
+         "data": resultado,
+         "success": True,
+     }
++
++
++# ---------------------------------------------------------
++# CERRAR SESI├ôN
++# ---------------------------------------------------------
+ @router.post("/logout")
+ def cerrar_sesion(
+     datos: RenovarSesionRequest,
+@@ -128,6 +181,7 @@ def cerrar_sesion(
+     servicio = AutenticacionService(
+         AutenticacionRepository(db)
+     )
++
+     servicio.cerrar_sesion(
+         usuario_id=usuario.id,
+         refresh_token=datos.refresh_token,
+@@ -137,6 +191,11 @@ def cerrar_sesion(
+         "mensaje": "Sesi├│n cerrada correctamente",
+         "success": True,
+     }
++
++
++# ---------------------------------------------------------
++# CAMBIAR CONTRASE├æA DEL USUARIO AUTENTICADO
++# ---------------------------------------------------------
+ @router.put("/contrasena")
+ def cambiar_contrasena(
+     datos: CambiarContrasenaRequest,
+@@ -146,6 +205,7 @@ def cambiar_contrasena(
+     servicio = AutenticacionService(
+         AutenticacionRepository(db)
+     )
++
+     servicio.cambiar_contrasena(
+         usuario_id=usuario.id,
+         contrasena_actual=datos.contrasena_actual,
+@@ -156,7 +216,15 @@ def cambiar_contrasena(
+         "mensaje": "Contrase├▒a actualizada; inicia sesi├│n nuevamente",
+         "success": True,
+     }
+-@router.post("/recuperacion", status_code=status.HTTP_202_ACCEPTED)
++
++
++# ---------------------------------------------------------
++# SOLICITAR RECUPERACI├ôN DE CONTRASE├æA
++# ---------------------------------------------------------
++@router.post(
++    "/recuperacion",
++    status_code=status.HTTP_202_ACCEPTED,
++)
+ def solicitar_recuperacion(
+     datos: SolicitarRecuperacionRequest,
+     db: Session = Depends(get_db),
+@@ -164,12 +232,18 @@ def solicitar_recuperacion(
+     servicio = AutenticacionService(
+         AutenticacionRepository(db)
+     )
+-    token = servicio.solicitar_recuperacion(datos.correo)
++
++    token = servicio.solicitar_recuperacion(
++        datos.correo
++    )
+ 
+     if token is not None:
+-        enviar_token_recuperacion(datos.correo, token)
++        enviar_token_recuperacion(
++            datos.correo,
++            token,
++        )
+ 
+-    return {
++    respuesta = {
+         "mensaje": (
+             "Si la cuenta existe y est├í activa, "
+             "se enviaron instrucciones de recuperaci├│n"
+@@ -177,7 +251,21 @@ def solicitar_recuperacion(
+         "success": True,
+     }
+ 
++    # SOLO PARA DESARROLLO LOCAL.
++    mostrar_token = (
++        os.getenv("DEBUG_ACTIVATION_TOKENS", "false").lower() == "true"
++    )
++
++    if mostrar_token and token is not None:
++        respuesta["token_recuperacion"] = token
++        respuesta["modo"] = "DESARROLLO"
++
++    return respuesta
++
+ 
++# ---------------------------------------------------------
++# CONFIRMAR RECUPERACI├ôN DE CONTRASE├æA
++# ---------------------------------------------------------
+ @router.post("/recuperacion/confirmacion")
+ def confirmar_recuperacion(
+     datos: ConfirmarRecuperacionRequest,
+@@ -186,6 +274,7 @@ def confirmar_recuperacion(
+     servicio = AutenticacionService(
+         AutenticacionRepository(db)
+     )
++
+     servicio.confirmar_recuperacion(
+         token=datos.token,
+         contrasena_nueva=datos.contrasena_nueva,
+@@ -194,4 +283,4 @@ def confirmar_recuperacion(
+     return {
+         "mensaje": "Contrase├▒a recuperada correctamente",
+         "success": True,
+-    }
+\ No newline at end of file
++    }
+diff --git a/app/api/schemas.py b/app/api/schemas.py
+index a31e5ef..fa5c311 100644
+--- a/app/api/schemas.py
++++ b/app/api/schemas.py
+@@ -668,11 +668,12 @@ class InsumoCrear(BaseModel):
+     nombre: str = Field(min_length=1, max_length=100)
+     tipo_insumo_id: int = Field(gt=0, alias="tipoInsumoId")
+     unidad_medida_id: int = Field(gt=0, alias="unidadMedidaId")
++
++    # Se valida la precisi├│n mediante field_validator para evitar
++    # el error de restricciones max_digits/decimal_places en Decimal | None.
+     costo_referencia: Decimal | None = Field(
+         default=None,
+         ge=Decimal("0"),
+-        max_digits=12,
+-        decimal_places=2,
+         alias="costoReferencia",
+     )
+ 
+@@ -697,6 +698,33 @@ class InsumoCrear(BaseModel):
+             raise ValueError("El nombre no puede estar vac├¡o")
+         return valor
+ 
++    @field_validator("costo_referencia")
++    @classmethod
++    def validar_costo_referencia(
++        cls,
++        valor: Decimal | None,
++    ) -> Decimal | None:
++        if valor is None:
++            return None
++
++        if not valor.is_finite():
++            raise ValueError("El costo debe ser un n├║mero v├ílido")
++
++        # M├íximo 12 d├¡gitos en total y m├íximo 2 posiciones decimales.
++        digitos = len(valor.as_tuple().digits)
++        decimales = max(0, -valor.as_tuple().exponent)
++
++        if digitos > 12:
++            raise ValueError("El costo no puede superar 12 d├¡gitos")
++
++        if decimales > 2:
++            raise ValueError("El costo admite m├íximo dos decimales")
++
++        if valor < Decimal("0"):
++            raise ValueError("El costo no puede ser negativo")
++
++        return valor
++
+ 
+ class RequerimientoInsumoEntrada(BaseModel):
+     insumo_id: int = Field(gt=0, alias="insumoId")
+diff --git a/app/api/usuario_api.py b/app/api/usuario_api.py
+index df02f87..bf63279 100644
+--- a/app/api/usuario_api.py
++++ b/app/api/usuario_api.py
+@@ -25,9 +25,9 @@ def verificar_administrador(
+     db: Session = Depends(get_db),
+ ) -> int:
+     """
+-    Verifica que el usuario autenticado tenga un rol administrativo activo.
++    Verifica que el usuario tenga un rol administrativo activo.
+ 
+-    Se reconocen los roles:
++    Roles permitidos:
+     - SUPERADMINISTRADOR
+     - ADMINISTRADOR
+     """
+@@ -57,21 +57,66 @@ def verificar_administrador(
+     return usuario.id
+ 
+ 
++def verificar_gestor_usuarios(
++    usuario: Usuario = Depends(obtener_usuario_actual),
++    db: Session = Depends(get_db),
++) -> int:
++    """
++    Autoriza la gesti├│n de usuarios.
++
++    Roles permitidos:
++    - SUPERADMINISTRADOR
++    - ADMINISTRADOR
++    - GESTOR_USUARIOS
++
++    No concede permisos para administrar la matriz de seguridad.
++    """
++
++    roles_permitidos = (
++        "SUPERADMINISTRADOR",
++        "ADMINISTRADOR",
++        "GESTOR_USUARIOS",
++    )
++
++    tiene_permiso = (
++        db.query(UsuarioRol)
++        .join(Rol, UsuarioRol.rol_id == Rol.id)
++        .filter(
++            UsuarioRol.usuario_id == usuario.id,
++            Rol.codigo.in_(roles_permitidos),
++            Rol.activo.is_(True),
++        )
++        .first()
++    )
++
++    if tiene_permiso is None:
++        raise HTTPException(
++            status_code=status.HTTP_403_FORBIDDEN,
++            detail={
++                "codigo": "FORBIDDEN",
++                "mensaje": (
++                    "No tienes permisos para administrar usuarios."
++                ),
++            },
++        )
++
++    return usuario.id
++
++
+ @router.post("", status_code=status.HTTP_201_CREATED)
+ def crear_usuario(
+     datos: UsuarioCrear,
+-    responsable_id: int = Depends(verificar_administrador),
++    responsable_id: int = Depends(verificar_gestor_usuarios),
+     db: Session = Depends(get_db),
+ ):
+-    servicio = UsuarioService(UsuarioRepository(db))
++    repositorio = UsuarioRepository(db)
++    servicio = UsuarioService(repositorio)
+ 
+     usuario = servicio.crear_usuario(
+         datos.model_dump(),
+         responsable_id,
+     )
+ 
+-    repositorio = UsuarioRepository(db)
+-
+     return {
+         "mensaje": "Usuario creado correctamente",
+         "data": {
+@@ -95,7 +140,7 @@ def listar_usuarios(
+     area: str | None = None,
+     estado: str | None = None,
+     rol: str | None = None,
+-    responsable_id: int = Depends(verificar_administrador),
++    responsable_id: int = Depends(verificar_gestor_usuarios),
+     db: Session = Depends(get_db),
+ ):
+     repositorio = UsuarioRepository(db)
+@@ -131,7 +176,7 @@ def listar_usuarios(
+ @router.get("/{usuario_id}")
+ def consultar_usuario(
+     usuario_id: int,
+-    responsable_id: int = Depends(verificar_administrador),
++    responsable_id: int = Depends(verificar_gestor_usuarios),
+     db: Session = Depends(get_db),
+ ):
+     repositorio = UsuarioRepository(db)
+@@ -160,7 +205,7 @@ def consultar_usuario(
+ def actualizar_usuario(
+     usuario_id: int,
+     datos: UsuarioActualizar,
+-    responsable_id: int = Depends(verificar_administrador),
++    responsable_id: int = Depends(verificar_gestor_usuarios),
+     db: Session = Depends(get_db),
+ ):
+     repositorio = UsuarioRepository(db)
+@@ -195,7 +240,7 @@ def actualizar_usuario(
+ @router.post("/{usuario_id}/inactivacion")
+ def inactivar_usuario(
+     usuario_id: int,
+-    responsable_id: int = Depends(verificar_administrador),
++    responsable_id: int = Depends(verificar_gestor_usuarios),
+     db: Session = Depends(get_db),
+ ):
+     repositorio = UsuarioRepository(db)
+@@ -226,7 +271,7 @@ def inactivar_usuario(
+ def actualizar_roles(
+     usuario_id: int,
+     datos: RolesActualizar,
+-    responsable_id: int = Depends(verificar_administrador),
++    responsable_id: int = Depends(verificar_gestor_usuarios),
+     db: Session = Depends(get_db),
+ ):
+     repositorio = UsuarioRepository(db)

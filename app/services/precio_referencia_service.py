@@ -41,9 +41,6 @@ class PrecioReferenciaService:
         recurso: str,
         accion: str,
     ) -> None:
-        if self.repositorio.es_administrador(usuario_id):
-            return
-
         validar_permiso(
             db=self.repositorio.db,
             usuario_id=usuario_id,
@@ -53,15 +50,20 @@ class PrecioReferenciaService:
         )
 
     def _puede_consultar_costo(self, usuario_id: int) -> bool:
-        if self.repositorio.es_administrador(usuario_id):
-            return True
+        try:
+            validar_permiso(
+                db=self.repositorio.db,
+                usuario_id=usuario_id,
+                modulo=self.MODULO,
+                recurso=self.RECURSO_COSTOS,
+                accion="CONSULTAR",
+            )
+        except HTTPException as error:
+            if error.status_code == status.HTTP_403_FORBIDDEN:
+                return False
+            raise
 
-        return self.repositorio.tiene_permiso(
-            usuario_id=usuario_id,
-            modulo=self.MODULO,
-            recurso=self.RECURSO_COSTOS,
-            accion="CONSULTAR",
-        )
+        return True
 
     def _obtener_referencia_disponible(
         self,

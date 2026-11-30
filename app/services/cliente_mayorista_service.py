@@ -1,3 +1,4 @@
+
 import json
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -44,9 +45,6 @@ class ClienteMayoristaService:
         recurso: str,
         accion: str,
     ) -> None:
-        if self.repositorio.es_administrador(usuario_id):
-            return
-
         validar_permiso(
             db=self.repositorio.db,
             usuario_id=usuario_id,
@@ -60,12 +58,14 @@ class ClienteMayoristaService:
             "TIPO_DOCUMENTO",
             tipo_documento_id,
         )
+
         if valor is None:
             raise self._error(
                 "INVALID_DOCUMENT_TYPE",
                 "El tipo de documento no existe o está inactivo.",
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
+
         return valor
 
     def _validar_clasificacion(self, tipo_mayorista_id: int):
@@ -73,12 +73,14 @@ class ClienteMayoristaService:
             "TIPO_CLIENTE_MAYORISTA",
             tipo_mayorista_id,
         )
+
         if valor is None or valor.codigo not in {"NACIONAL", "EXPORTACION"}:
             raise self._error(
                 "INVALID_CUSTOMER_TYPE",
                 "La clasificación debe ser un valor activo NACIONAL o EXPORTACION.",
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
+
         return valor
 
     def _representar(
@@ -162,6 +164,7 @@ class ClienteMayoristaService:
             )
 
         detalle = self.repositorio.obtener_detalle(cliente.id)
+
         return {
             "success": True,
             "message": "Cliente mayorista registrado correctamente.",
@@ -193,8 +196,10 @@ class ClienteMayoristaService:
         )
 
         data = []
+
         for cliente in clientes:
             detalle = self.repositorio.obtener_detalle(cliente.id)
+
             if detalle:
                 data.append(
                     self._representar(
@@ -223,6 +228,7 @@ class ClienteMayoristaService:
         )
 
         detalle = self.repositorio.obtener_detalle(cliente_id)
+
         if detalle is None:
             raise self._error(
                 "CUSTOMER_NOT_FOUND",
@@ -250,6 +256,7 @@ class ClienteMayoristaService:
         )
 
         detalle_actual = self.repositorio.obtener_detalle(cliente_id)
+
         if detalle_actual is None:
             raise self._error(
                 "CUSTOMER_NOT_FOUND",
@@ -258,7 +265,9 @@ class ClienteMayoristaService:
             )
 
         cliente_actual, _, clasificacion_actual = detalle_actual
+
         version = datos.pop("version")
+
         if cliente_actual.version != version:
             raise self._error(
                 "VERSION_CONFLICT",
@@ -279,6 +288,7 @@ class ClienteMayoristaService:
             "identificacion",
             cliente_actual.identificacion,
         ).strip().upper()
+
         nuevo_documento_id = cambios.get(
             "tipo_documento_id",
             cliente_actual.tipo_documento_id,
@@ -307,18 +317,21 @@ class ClienteMayoristaService:
             nueva_clasificacion = self._validar_clasificacion(
                 cambios["tipo_mayorista_id"]
             )
+
             if nueva_clasificacion.id != clasificacion_actual.id:
                 self._validar_permiso(
                     responsable_id,
                     self.RECURSO_CLASIFICACION,
                     "MODIFICAR",
                 )
+
                 historial = HistorialClasificacionCliente(
                     cliente_id=cliente_id,
                     tipo_anterior=clasificacion_actual.codigo,
                     tipo_nuevo=nueva_clasificacion.codigo,
                     cambiado_por=responsable_id,
                 )
+
                 self.repositorio.agregar_historial(historial)
 
         cambios.update(
@@ -334,8 +347,10 @@ class ClienteMayoristaService:
             version,
             cambios,
         )
+
         if not actualizado:
             self.repositorio.deshacer()
+
             raise self._error(
                 "VERSION_CONFLICT",
                 "El cliente fue actualizado por otra operación. Consulta su versión actual.",
@@ -346,6 +361,7 @@ class ClienteMayoristaService:
             self.repositorio.guardar()
         except IntegrityError:
             self.repositorio.deshacer()
+
             raise self._error(
                 "DUPLICATE_IDENTIFICATION",
                 "Ya existe un cliente con ese tipo y número de identificación.",
@@ -353,6 +369,7 @@ class ClienteMayoristaService:
             )
 
         detalle = self.repositorio.obtener_detalle(cliente_id)
+
         return {
             "success": True,
             "message": "Cliente mayorista actualizado correctamente.",
@@ -374,6 +391,7 @@ class ClienteMayoristaService:
         )
 
         cliente = self.repositorio.obtener_por_id(cliente_id)
+
         if cliente is None:
             raise self._error(
                 "CUSTOMER_NOT_FOUND",
@@ -398,6 +416,7 @@ class ClienteMayoristaService:
                 "version": version + 1,
             },
         )
+
         if not actualizado:
             raise self._error(
                 "VERSION_CONFLICT",
@@ -406,7 +425,9 @@ class ClienteMayoristaService:
             )
 
         self.repositorio.guardar()
+
         detalle = self.repositorio.obtener_detalle(cliente_id)
+
         return {
             "success": True,
             "message": "Estado del cliente mayorista actualizado correctamente.",
