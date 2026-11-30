@@ -1,5 +1,5 @@
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 import json
@@ -36,6 +36,26 @@ ESTADOS_RECEPCION = {
     "CONFIRMADA",
     "ERROR_INTEGRACION",
 }
+
+
+# Colombia mantiene UTC-5 durante todo el año.
+ZONA_HORARIA_COLOMBIA = timezone(timedelta(hours=-5))
+
+
+def _normalizar_fecha_utc(valor: datetime) -> datetime:
+    """Normaliza una fecha a UTC.
+
+    Las fechas sin zona horaria recibidas desde la API se interpretan
+    como hora local de Colombia. Las fechas que ya incluyen zona
+    horaria conservan su instante real y se convierten a UTC.
+    """
+    if valor is None:
+        return None
+
+    if valor.tzinfo is None or valor.utcoffset() is None:
+        valor = valor.replace(tzinfo=ZONA_HORARIA_COLOMBIA)
+
+    return valor.astimezone(timezone.utc)
 
 
 def _decimal(valor) -> Decimal:
@@ -348,7 +368,13 @@ class ComprasService:
                     "No se puede crear una orden para un proveedor inactivo",
                 )
 
-            if datos.fecha_requerida <= self._ahora():
+            # Normalizar antes de comparar para evitar el error:
+            # TypeError: can't compare offset-naive and offset-aware datetimes.
+            fecha_requerida_utc = _normalizar_fecha_utc(
+                datos.fecha_requerida
+            )
+
+            if fecha_requerida_utc <= self._ahora():
                 self._error(
                     422,
                     "La fecha requerida debe ser futura",
@@ -404,7 +430,7 @@ class ComprasService:
                 estado="BORRADOR",
                 moneda=datos.moneda,
                 fecha_solicitud=self._ahora(),
-                fecha_requerida=datos.fecha_requerida,
+                fecha_requerida=fecha_requerida_utc,
                 subtotal=total,
                 total=total,
                 solicitada_por=usuario_id,
@@ -747,10 +773,20 @@ class ComprasService:
 
             orden = self._obtener_orden(datos.orden_id)
 
-            if orden.estado not in {"APROBADA", "ENVIADA", "RECIBIDA_PARCIAL"}:
+            if orden.estado not in {
+                "APROBADA",
+                "ENVIADA",
+                "RECIBIDA_PARCIAL",
+            }:
                 self._error(
                     422,
                     "La orden no está habilitada para recibir insumos",
+                )
+
+            if not datos.lineas:
+                self._error(
+                    422,
+                    "La recepción debe contener al menos una línea",
                 )
 
             lineas_orden = {
@@ -761,12 +797,11 @@ class ComprasService:
             }
 
             lineas_recepcion = []
-            total_aceptado_por_linea = {}
+            lineas_procesadas = set()
+            cantidades_recibidas_solicitud = {}
 
             for item in datos.lineas:
-                linea = lineas_orden.get(
-                    item.orden_linea_id
-                )
+                linea = lineas_orden.get(item.orden_linea_id)
 
                 if linea is None:
                     self._error(
@@ -774,15 +809,29 @@ class ComprasService:
                         "Una línea de recepción no pertenece a esta orden",
                     )
 
-                recibida = _decimal(
-                    item.cantidad_recibida
-                )
-                aceptada = _decimal(
-                    item.cantidad_aceptada
-                )
-                cuarentena = _decimal(
-                    item.cantidad_cuarentena
-                )
+                if item.orden_linea_id in lineas_procesadas:
+                    self._error(
+                        422,
+                        "Una línea de la orden no puede repetirse en la misma recepción",
+                    )
+
+                lineas_procesadas.add(item.orden_linea_id)
+
+                recibida = _decimal(item.cantidad_recibida)
+                aceptada = _decimal(item.cantidad_aceptada)
+                cuarentena = _decimal(item.cantidad_cuarentena)
+
+                if recibida <= 0:
+                    self._error(
+                        422,
+                        "La cantidad recibida debe ser mayor que cero",
+                    )
+
+                if aceptada < 0 or cuarentena < 0:
+                    self._error(
+                        422,
+                        "Las cantidades aceptada y en cuarentena no pueden ser negativas",
+                    )
 
                 if aceptada + cuarentena > recibida:
                     self._error(
@@ -811,7 +860,9 @@ class ComprasService:
                     )
 
                 if item.diferencia == "SOBRANTE":
-                    if cuarentena < recibida - restante:
+                    excedente = recibida - restante
+
+                    if cuarentena < excedente:
                         self._error(
                             422,
                             "El excedente debe permanecer en cuarentena",
@@ -829,9 +880,7 @@ class ComprasService:
                     )
                 )
 
-                total_aceptado_por_linea[linea.id] = (
-                    aceptada
-                )
+                cantidades_recibidas_solicitud[linea.id] = recibida
 
             recepcion = RecepcionInsumo(
                 orden_id=orden.id,
@@ -845,9 +894,7 @@ class ComprasService:
                 creado_en=self._ahora(),
             )
 
-            self.repositorio.agregar_recepcion(
-                recepcion
-            )
+            self.repositorio.agregar_recepcion(recepcion)
 
             for linea_recepcion in lineas_recepcion:
                 linea_recepcion.recepcion_id = recepcion.id
@@ -856,22 +903,21 @@ class ComprasService:
                 lineas_recepcion
             )
 
-            # Actualiza el acumulado físico recibido.
-            for item in datos.lineas:
-                linea = lineas_orden[
-                    item.orden_linea_id
-                ]
+            # Este campo conserva la cantidad física recibida,
+            # no la cantidad aceptada.
+            for linea_id, cantidad_recibida in (
+                cantidades_recibidas_solicitud.items()
+            ):
+                linea = lineas_orden[linea_id]
 
                 linea.cantidad_recibida = (
                     _decimal(linea.cantidad_recibida)
-                    + _decimal(item.cantidad_recibida)
+                    + cantidad_recibida
                 )
 
-                self.repositorio.actualizar_linea_compra(
-                    linea
-                )
+                self.repositorio.actualizar_linea_compra(linea)
 
-            # Solo se envían a integración las cantidades aceptadas.
+            # Solo las cantidades aceptadas se envían al módulo de inventario.
             payload = {
                 "event_id": datos.event_id,
                 "tipo": "ENTRADA_INSUMOS_COMPRA",
@@ -915,21 +961,26 @@ class ComprasService:
                 creado_en=self._ahora(),
             )
 
-            self.repositorio.agregar_evento_outbox(
-                evento
+            self.repositorio.agregar_evento_outbox(evento)
+
+            # El estado de la orden se calcula con el total aceptado
+            # acumulado en todas las recepciones, no con el recibido físico.
+            cantidades_aceptadas = (
+                self.repositorio.sumar_cantidad_aceptada_por_linea(
+                    orden.id
+                )
             )
 
-            # Estado general de la orden según cantidades aceptadas.
             todas_completas = True
-            alguna_recibida = False
+            alguna_aceptada = False
 
             for linea in lineas_orden.values():
-                cantidad_aceptada_acumulada = (
-                    _decimal(linea.cantidad_recibida)
+                cantidad_aceptada_acumulada = _decimal(
+                    cantidades_aceptadas.get(linea.id, 0)
                 )
 
                 if cantidad_aceptada_acumulada > 0:
-                    alguna_recibida = True
+                    alguna_aceptada = True
 
                 if cantidad_aceptada_acumulada < _decimal(
                     linea.cantidad_ordenada
@@ -940,11 +991,10 @@ class ComprasService:
 
             if todas_completas:
                 orden.estado = "RECIBIDA"
-            elif alguna_recibida:
+            elif alguna_aceptada:
                 orden.estado = "RECIBIDA_PARCIAL"
 
             orden.version += 1
-
             self.repositorio.actualizar_orden(orden)
 
             self._guardar_historial(
@@ -975,6 +1025,7 @@ class ComprasService:
         except Exception:
             self._rollback()
             raise
+
 
     # ==========================================
     # CONSULTA DE RECEPCIONES

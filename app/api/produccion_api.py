@@ -29,6 +29,7 @@ from app.core.permisos import validar_permiso
 from app.domain.usuario import Usuario
 
 from app.repositories.produccion_repository import ProduccionRepository
+from app.repositories.compras_repository import ComprasRepository
 from app.services.produccion_service import ProduccionService
 from app.services.compras_service import ComprasService
 
@@ -531,6 +532,12 @@ def consultar_avance_orden(
 # HU-026 - PROVEEDORES DE INSUMOS
 # =====================================================
 
+def obtener_compras_service(db: Session) -> ComprasService:
+    """Construye el servicio de compras con su repositorio."""
+    repositorio = ComprasRepository(db)
+    return ComprasService(repositorio)
+
+
 @router.post(
     "/proveedores-insumos",
     status_code=status.HTTP_201_CREATED,
@@ -544,11 +551,10 @@ def crear_proveedor_insumo(
         usuario, db, "PROVEEDOR_INSUMO", "CREAR"
     )
 
-    servicio = ComprasService(db)
-
+    servicio = obtener_compras_service(db)
     proveedor = servicio.crear_proveedor(
-        datos=datos.model_dump(),
-        actor_id=usuario.id,
+        datos=datos,
+        usuario_id=usuario.id,
     )
 
     return respuesta_compra(
@@ -560,7 +566,6 @@ def crear_proveedor_insumo(
 
 @router.get("/proveedores-insumos")
 def listar_proveedores_insumos(
-    buscar: str | None = None,
     estado: str | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
@@ -571,11 +576,10 @@ def listar_proveedores_insumos(
         usuario, db, "PROVEEDOR_INSUMO", "CONSULTAR"
     )
 
-    resultado = ComprasService(db).listar_proveedores(
-        buscar=buscar,
+    resultado = obtener_compras_service(db).listar_proveedores(
         estado=estado,
-        pagina=page,
-        limite=page_size,
+        page=page,
+        page_size=page_size,
     )
 
     return {
@@ -583,9 +587,13 @@ def listar_proveedores_insumos(
         "mensaje": "Proveedores consultados correctamente",
         "data": [
             serializar_proveedor(item)
-            for item in resultado["data"]
+            for item in resultado["items"]
         ],
-        "meta": resultado["meta"],
+        "meta": {
+            "total": resultado["total"],
+            "page": resultado["page"],
+            "page_size": resultado["page_size"],
+        },
         "trace_id": str(uuid.uuid4()),
     }
 
@@ -601,10 +609,10 @@ def actualizar_proveedor_insumo(
         usuario, db, "PROVEEDOR_INSUMO", "ACTUALIZAR"
     )
 
-    proveedor = ComprasService(db).actualizar_proveedor(
+    proveedor = obtener_compras_service(db).actualizar_proveedor(
         proveedor_id=proveedor_id,
-        datos=datos.model_dump(exclude_unset=True),
-        actor_id=usuario.id,
+        datos=datos,
+        usuario_id=usuario.id,
     )
 
     return respuesta_compra(
@@ -630,9 +638,9 @@ def crear_orden_compra_insumo(
         usuario, db, "ORDEN_COMPRA_INSUMO", "CREAR"
     )
 
-    orden = ComprasService(db).crear_orden(
-        datos=datos.model_dump(),
-        actor_id=usuario.id,
+    orden = obtener_compras_service(db).crear_orden(
+        datos=datos,
+        usuario_id=usuario.id,
     )
 
     return respuesta_compra(
@@ -655,11 +663,11 @@ def listar_ordenes_compra_insumos(
         usuario, db, "ORDEN_COMPRA_INSUMO", "CONSULTAR"
     )
 
-    resultado = ComprasService(db).listar_ordenes(
+    resultado = obtener_compras_service(db).listar_ordenes(
         proveedor_id=proveedor_id,
         estado=estado,
-        pagina=page,
-        limite=page_size,
+        page=page,
+        page_size=page_size,
     )
 
     return {
@@ -667,9 +675,13 @@ def listar_ordenes_compra_insumos(
         "mensaje": "Órdenes de compra consultadas correctamente",
         "data": [
             serializar_orden(item)
-            for item in resultado["data"]
+            for item in resultado["items"]
         ],
-        "meta": resultado["meta"],
+        "meta": {
+            "total": resultado["total"],
+            "page": resultado["page"],
+            "page_size": resultado["page_size"],
+        },
         "trace_id": str(uuid.uuid4()),
     }
 
@@ -684,7 +696,7 @@ def consultar_orden_compra_insumo(
         usuario, db, "ORDEN_COMPRA_INSUMO", "CONSULTAR"
     )
 
-    resultado = ComprasService(db).obtener_orden(orden_id)
+    resultado = obtener_compras_service(db).obtener_orden(orden_id)
 
     return {
         "success": True,
@@ -710,6 +722,27 @@ def consultar_orden_compra_insumo(
     }
 
 
+@router.post("/ordenes-compra-insumos/{orden_id}/solicitar-aprobacion")
+def solicitar_aprobacion_orden_compra_insumo(
+    orden_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(
+        usuario, db, "ORDEN_COMPRA_INSUMO", "SOLICITAR_APROBACION"
+    )
+
+    orden = obtener_compras_service(db).solicitar_aprobacion(
+        orden_id=orden_id,
+        usuario_id=usuario.id,
+    )
+
+    return respuesta_compra(
+        "Orden de compra enviada a aprobación correctamente",
+        serializar_orden(orden),
+    )
+
+
 @router.post("/ordenes-compra-insumos/{orden_id}/aprobar")
 def aprobar_orden_compra_insumo(
     orden_id: int,
@@ -721,9 +754,9 @@ def aprobar_orden_compra_insumo(
         usuario, db, "ORDEN_COMPRA_INSUMO", "APROBAR"
     )
 
-    orden = ComprasService(db).aprobar_orden(
+    orden = obtener_compras_service(db).aprobar_orden(
         orden_id=orden_id,
-        actor_id=usuario.id,
+        usuario_id=usuario.id,
         motivo=datos.motivo,
     )
 
@@ -744,9 +777,9 @@ def enviar_orden_compra_insumo(
         usuario, db, "ORDEN_COMPRA_INSUMO", "ENVIAR"
     )
 
-    orden = ComprasService(db).enviar_orden(
+    orden = obtener_compras_service(db).enviar_orden(
         orden_id=orden_id,
-        actor_id=usuario.id,
+        usuario_id=usuario.id,
         motivo=datos.motivo,
     )
 
@@ -767,9 +800,9 @@ def cancelar_orden_compra_insumo(
         usuario, db, "ORDEN_COMPRA_INSUMO", "CANCELAR"
     )
 
-    orden = ComprasService(db).cancelar_orden(
+    orden = obtener_compras_service(db).cancelar_orden(
         orden_id=orden_id,
-        actor_id=usuario.id,
+        usuario_id=usuario.id,
         motivo=datos.motivo,
     )
 
@@ -799,14 +832,13 @@ def registrar_recepcion_insumos(
 
     if datos.orden_id != orden_id:
         raise HTTPException(
-            status_code=422,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="El orden_id del cuerpo no coincide con la URL.",
         )
 
-    recepcion = ComprasService(db).registrar_recepcion(
-        orden_id=orden_id,
-        datos=datos.model_dump(exclude={"orden_id"}),
-        actor_id=usuario.id,
+    recepcion = obtener_compras_service(db).registrar_recepcion(
+        datos=datos,
+        usuario_id=usuario.id,
     )
 
     return respuesta_compra(
@@ -831,13 +863,13 @@ def listar_recepciones_insumos(
         usuario, db, "RECEPCION_INSUMO", "CONSULTAR"
     )
 
-    resultado = ComprasService(db).listar_recepciones(
+    resultado = obtener_compras_service(db).listar_recepciones(
         proveedor_id=proveedor_id,
         estado=estado,
         desde=desde,
         hasta=hasta,
-        pagina=page,
-        limite=page_size,
+        page=page,
+        page_size=page_size,
     )
 
     return {
@@ -845,9 +877,51 @@ def listar_recepciones_insumos(
         "mensaje": "Recepciones consultadas correctamente",
         "data": [
             serializar_recepcion(item)
-            for item in resultado["data"]
+            for item in resultado["items"]
         ],
-        "meta": resultado["meta"],
+        "meta": {
+            "total": resultado["total"],
+            "page": resultado["page"],
+            "page_size": resultado["page_size"],
+        },
+        "trace_id": str(uuid.uuid4()),
+    }
+
+
+@router.get("/recepciones-insumos/{recepcion_id}")
+def consultar_recepcion_insumo(
+    recepcion_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(
+        usuario, db, "RECEPCION_INSUMO", "CONSULTAR"
+    )
+
+    resultado = obtener_compras_service(db).obtener_recepcion(
+        recepcion_id
+    )
+    recepcion = resultado["recepcion"]
+
+    return {
+        "success": True,
+        "mensaje": "Recepción consultada correctamente",
+        "data": {
+            "recepcion": serializar_recepcion(recepcion),
+            "lineas": [
+                {
+                    "id": linea.id,
+                    "orden_linea_id": linea.orden_linea_id,
+                    "cantidad_recibida": str(linea.cantidad_recibida),
+                    "cantidad_aceptada": str(linea.cantidad_aceptada),
+                    "cantidad_cuarentena": str(linea.cantidad_cuarentena),
+                    "diferencia": linea.diferencia,
+                    "motivo": linea.motivo,
+                    "lote": linea.lote,
+                }
+                for linea in resultado["lineas"]
+            ],
+        },
         "trace_id": str(uuid.uuid4()),
     }
 
@@ -867,7 +941,7 @@ def consultar_historial_compras(
         usuario, db, "ORDEN_COMPRA_INSUMO", "CONSULTAR"
     )
 
-    historial = ComprasService(db).listar_historial(
+    historial = obtener_compras_service(db).consultar_historial(
         entidad=entidad,
         entidad_id=entidad_id,
     )

@@ -1,13 +1,19 @@
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from app.api.schemas import UsuarioActualizar, UsuarioCrear
+
+from app.api.schemas import (
+    RolesActualizar,
+    UsuarioActualizar,
+    UsuarioCrear,
+)
+from app.core.auth_dependencies import obtener_usuario_actual
 from app.core.database import get_db
 from app.domain.usuario import Rol, Usuario, UsuarioRol
-from app.api.schemas import UsuarioCrear
 from app.repositories.usuario_repository import UsuarioRepository
 from app.services.usuario_service import UsuarioService
-from app.api.schemas import RolesActualizar, UsuarioActualizar, UsuarioCrear
-from app.core.auth_dependencies import obtener_usuario_actual
+
+
 router = APIRouter(
     prefix="/api/v1/usuarios",
     tags=["Usuarios"],
@@ -18,21 +24,37 @@ def verificar_administrador(
     usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(get_db),
 ) -> int:
-    tiene_rol_admin = (
+    """
+    Autoriza operaciones administrativas.
+
+    SUPERADMINISTRADOR:
+        Tiene acceso administrativo total.
+
+    ADMINISTRADOR:
+        Conserva el acceso administrativo habitual.
+    """
+
+    tiene_rol_autorizado = (
         db.query(UsuarioRol)
         .join(Rol, UsuarioRol.rol_id == Rol.id)
         .filter(
             UsuarioRol.usuario_id == usuario.id,
-            Rol.codigo == "ADMINISTRADOR",
+            Rol.codigo.in_([
+                "SUPERADMINISTRADOR",
+                "ADMINISTRADOR",
+            ]),
             Rol.activo.is_(True),
         )
         .first()
     )
 
-    if tiene_rol_admin is None:
+    if tiene_rol_autorizado is None:
         raise HTTPException(
             status_code=403,
-            detail="Se requiere el rol ADMINISTRADOR",
+            detail=(
+                "Se requiere el rol ADMINISTRADOR "
+                "o SUPERADMINISTRADOR"
+            ),
         )
 
     return usuario.id
@@ -45,6 +67,7 @@ def crear_usuario(
     db: Session = Depends(get_db),
 ):
     servicio = UsuarioService(UsuarioRepository(db))
+
     usuario = servicio.crear_usuario(
         datos.model_dump(),
         responsable_id,
@@ -65,6 +88,8 @@ def crear_usuario(
         },
         "success": True,
     }
+
+
 @router.get("")
 def listar_usuarios(
     buscar: str | None = None,
@@ -102,6 +127,8 @@ def listar_usuarios(
         ],
         "success": True,
     }
+
+
 @router.get("/{usuario_id}")
 def consultar_usuario(
     usuario_id: int,
@@ -110,6 +137,7 @@ def consultar_usuario(
 ):
     repositorio = UsuarioRepository(db)
     servicio = UsuarioService(repositorio)
+
     usuario = servicio.obtener_usuario(usuario_id)
 
     return {
@@ -127,6 +155,8 @@ def consultar_usuario(
         },
         "success": True,
     }
+
+
 @router.patch("/{usuario_id}")
 def actualizar_usuario(
     usuario_id: int,
@@ -139,7 +169,10 @@ def actualizar_usuario(
 
     usuario = servicio.actualizar_usuario(
         usuario_id=usuario_id,
-        datos=datos.model_dump(exclude_unset=True, exclude_none=True),
+        datos=datos.model_dump(
+            exclude_unset=True,
+            exclude_none=True,
+        ),
         responsable_id=responsable_id,
     )
 
@@ -158,6 +191,8 @@ def actualizar_usuario(
         },
         "success": True,
     }
+
+
 @router.post("/{usuario_id}/inactivacion")
 def inactivar_usuario(
     usuario_id: int,
@@ -186,6 +221,8 @@ def inactivar_usuario(
         },
         "success": True,
     }
+
+
 @router.put("/{usuario_id}/roles")
 def actualizar_roles(
     usuario_id: int,

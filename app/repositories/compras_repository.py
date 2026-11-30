@@ -1,5 +1,6 @@
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -357,6 +358,42 @@ class ComprasRepository:
             .order_by(RecepcionInsumoLinea.id.asc())
             .all()
         )
+
+    def sumar_cantidad_aceptada_por_linea(
+        self,
+        orden_id: int,
+    ) -> dict[int, Decimal]:
+        """
+        Suma las cantidades aceptadas de todas las recepciones
+        asociadas a cada línea de una orden de compra.
+
+        No incluye cantidades en cuarentena ni cantidades rechazadas.
+        """
+        resultados = (
+            self.db.query(
+                RecepcionInsumoLinea.orden_linea_id,
+                func.coalesce(
+                    func.sum(RecepcionInsumoLinea.cantidad_aceptada),
+                    0,
+                ).label("total_aceptado"),
+            )
+            .join(
+                RecepcionInsumo,
+                RecepcionInsumo.id == RecepcionInsumoLinea.recepcion_id,
+            )
+            .filter(
+                RecepcionInsumo.orden_id == orden_id
+            )
+            .group_by(
+                RecepcionInsumoLinea.orden_linea_id
+            )
+            .all()
+        )
+
+        return {
+            linea_id: Decimal(str(total_aceptado))
+            for linea_id, total_aceptado in resultados
+        }
 
     # ==========================================
     # INSERCIONES DE RECEPCIONES
