@@ -226,13 +226,24 @@ class UsuarioService:
             if valor is not None
         }
 
+        # El estado solamente puede cambiarse mediante
+        # el procedimiento específico de inactivación.
+        if "estado" in cambios:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "El estado del usuario no puede modificarse "
+                    "mediante la actualización general. "
+                    "Utilice el proceso de inactivación."
+                ),
+            )
+
         campos_permitidos = {
             "nombres",
             "apellidos",
             "correo",
             "nombre_usuario",
             "area",
-            "estado",
         }
 
         campos_invalidos = set(cambios) - campos_permitidos
@@ -285,9 +296,6 @@ class UsuarioService:
 
         if "area" in cambios:
             cambios["area"] = self._validar_area(cambios["area"])
-
-        if "estado" in cambios:
-            cambios["estado"] = self._validar_estado(cambios["estado"])
 
         for campo in ("nombres", "apellidos"):
             if campo in cambios:
@@ -403,6 +411,17 @@ class UsuarioService:
             raise HTTPException(
                 status_code=404,
                 detail="Usuario no encontrado",
+            )
+
+        # No permitir asignar, quitar o modificar roles
+        # cuando el usuario se encuentra inactivo.
+        if usuario.estado != "ACTIVO":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "No se pueden modificar los roles "
+                    "de un usuario inactivo."
+                ),
             )
 
         roles, codigos_roles = self._obtener_roles_validados(

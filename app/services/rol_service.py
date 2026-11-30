@@ -126,6 +126,13 @@ class RolService:
                 detail="Rol no encontrado",
             )
 
+        # No permitir modificar permisos de roles inactivos.
+        if not rol.activo:
+            raise HTTPException(
+                status_code=409,
+                detail="No se pueden modificar los permisos de un rol inactivo.",
+            )
+
         claves = [
             (
                 p["modulo"].strip().upper(),
@@ -151,7 +158,6 @@ class RolService:
                     accion=accion,
                 )
 
-                # No crear permisos automáticamente.
                 # Solo se permiten permisos previamente registrados.
                 if permiso is None:
                     raise HTTPException(
