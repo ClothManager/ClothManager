@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     CheckConstraint,
+    Table,
     DateTime,
     ForeignKey,
     Integer,
@@ -14,12 +15,33 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base
+from app.core.database import Base, engine
+
+
+# ============================================================
+# MODELO REFLEJADO: CATÁLOGO DE INSUMOS EXISTENTE (MOD-09)
+# ============================================================
+# La tabla `insumos` ya existe físicamente en dev.db.
+# Se refleja su estructura real para registrarla en Base.metadata
+# sin inventar columnas, restricciones ni valores por defecto.
+# Esto permite resolver las ForeignKey("insumos.id") de HU-026.
+
+class Insumo(Base):
+    __table__ = Table(
+        "insumos",
+        Base.metadata,
+        autoload_with=engine,
+        resolve_fks=False,
+    )
 
 
 def fecha_actual():
     return datetime.now(timezone.utc)
 
+
+# ============================================================
+# HU-026: PROVEEDORES DE INSUMOS
+# ============================================================
 
 class ProveedorInsumo(Base):
     __tablename__ = "proveedores_insumos"
@@ -58,6 +80,10 @@ class ProveedorInsumo(Base):
     )
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
+
+# ============================================================
+# HU-026: ÓRDENES DE COMPRA
+# ============================================================
 
 class OrdenCompraInsumo(Base):
     __tablename__ = "ordenes_compra_insumos"
@@ -112,6 +138,10 @@ class OrdenCompraInsumo(Base):
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
 
+# ============================================================
+# HU-026: DETALLE DE ÓRDENES DE COMPRA
+# ============================================================
+
 class OrdenCompraLinea(Base):
     __tablename__ = "ordenes_compra_lineas"
 
@@ -155,6 +185,44 @@ class OrdenCompraLinea(Base):
     )
 
 
+# ============================================================
+# HU-026: BODEGAS
+# ============================================================
+
+class Bodega(Base):
+    __tablename__ = "bodegas"
+
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('ACTIVO', 'INACTIVO')",
+            name="ck_bodega_estado",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    codigo: Mapped[str] = mapped_column(
+        String(30), unique=True, nullable=False, index=True
+    )
+    nombre: Mapped[str] = mapped_column(String(120), nullable=False)
+    ubicacion: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    estado: Mapped[str] = mapped_column(
+        String(12), default="ACTIVO", nullable=False
+    )
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=fecha_actual, nullable=False
+    )
+    creado_por: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id"), nullable=True
+    )
+    actualizado_en: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+# ============================================================
+# HU-026: RECEPCIONES DE INSUMOS
+# ============================================================
+
 class RecepcionInsumo(Base):
     __tablename__ = "recepciones_insumos"
 
@@ -166,7 +234,9 @@ class RecepcionInsumo(Base):
     orden_id: Mapped[int] = mapped_column(
         ForeignKey("ordenes_compra_insumos.id"), nullable=False, index=True
     )
-    bodega_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    bodega_id: Mapped[int] = mapped_column(
+        ForeignKey("bodegas.id"), nullable=False, index=True
+    )
     event_id: Mapped[str] = mapped_column(String(80), nullable=False)
     proveedor_documento: Mapped[str | None] = mapped_column(
         String(100), nullable=True
@@ -185,6 +255,10 @@ class RecepcionInsumo(Base):
         DateTime(timezone=True), default=fecha_actual, nullable=False
     )
 
+
+# ============================================================
+# HU-026: LÍNEAS DE RECEPCIÓN
+# ============================================================
 
 class RecepcionInsumoLinea(Base):
     __tablename__ = "recepciones_insumos_lineas"
@@ -210,6 +284,10 @@ class RecepcionInsumoLinea(Base):
     lote: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
+# ============================================================
+# HU-026: HISTORIAL Y AUDITORÍA DE COMPRAS
+# ============================================================
+
 class CompraHistorial(Base):
     __tablename__ = "compras_historial"
 
@@ -227,6 +305,10 @@ class CompraHistorial(Base):
         DateTime(timezone=True), default=fecha_actual, nullable=False
     )
 
+
+# ============================================================
+# HU-026: OUTBOX DE INTEGRACIÓN
+# ============================================================
 
 class CompraOutbox(Base):
     __tablename__ = "compras_outbox"
@@ -246,4 +328,130 @@ class CompraOutbox(Base):
     )
     procesado_en: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+# ============================================================
+# HU-026: EXISTENCIAS DE INSUMOS
+# Representa la tabla existencias_insumos ya existente.
+# No se debe crear una tabla duplicada.
+# ============================================================
+
+class ExistenciaInsumo(Base):
+    __tablename__ = "existencias_insumos"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "insumo_id",
+            "unidad_medida_id",
+            "bodega_id",
+            name="uq_existencia_insumo_unidad_bodega",
+        ),
+        CheckConstraint(
+            "cantidad_disponible >= 0",
+            name="ck_existencia_cantidad_no_negativa",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    insumo_id: Mapped[int] = mapped_column(
+        ForeignKey("insumos.id"),
+        nullable=False,
+    )
+    unidad_medida_id: Mapped[int] = mapped_column(
+        ForeignKey("valores_parametro.id"),
+        nullable=False,
+    )
+    bodega_id: Mapped[int] = mapped_column(
+        ForeignKey("bodegas.id"),
+        nullable=False,
+        index=True,
+    )
+    cantidad_disponible: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3),
+        default=Decimal("0"),
+        nullable=False,
+    )
+    actualizado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=fecha_actual,
+        nullable=False,
+    )
+
+
+# ============================================================
+# HU-026: MOVIMIENTOS DE BODEGA PARA COMPRAS
+# Tabla independiente de la estructura antigua.
+# Cada línea de recepción puede generar un solo movimiento.
+# ============================================================
+
+class MovimientoBodegaCompra(Base):
+    __tablename__ = "movimientos_bodega_compras"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "recepcion_linea_id",
+            name="uq_movimiento_compra_recepcion_linea",
+        ),
+        CheckConstraint(
+            "cantidad > 0",
+            name="ck_movimiento_compra_cantidad_positiva",
+        ),
+        CheckConstraint(
+            "tipo_movimiento = 'ENTRADA'",
+            name="ck_movimiento_compra_tipo",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    tipo_movimiento: Mapped[str] = mapped_column(
+        String(12),
+        default="ENTRADA",
+        nullable=False,
+    )
+
+    orden_id: Mapped[int] = mapped_column(
+        ForeignKey("ordenes_compra_insumos.id"),
+        nullable=False,
+        index=True,
+    )
+    recepcion_id: Mapped[int] = mapped_column(
+        ForeignKey("recepciones_insumos.id"),
+        nullable=False,
+        index=True,
+    )
+    recepcion_linea_id: Mapped[int] = mapped_column(
+        ForeignKey("recepciones_insumos_lineas.id"),
+        nullable=False,
+        index=True,
+    )
+
+    insumo_id: Mapped[int] = mapped_column(
+        ForeignKey("insumos.id"),
+        nullable=False,
+    )
+    bodega_id: Mapped[int] = mapped_column(
+        ForeignKey("bodegas.id"),
+        nullable=False,
+        index=True,
+    )
+    cantidad: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4),
+        nullable=False,
+    )
+    unidad_medida_id: Mapped[int] = mapped_column(
+        ForeignKey("valores_parametro.id"),
+        nullable=False,
+    )
+
+    fecha_hora: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=fecha_actual,
+        nullable=False,
+    )
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id"),
+        nullable=False,
     )

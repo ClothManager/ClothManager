@@ -6,6 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.domain.compras import (
+    Bodega,
     ProveedorInsumo,
     OrdenCompraInsumo,
     OrdenCompraLinea,
@@ -13,6 +14,8 @@ from app.domain.compras import (
     RecepcionInsumoLinea,
     CompraHistorial,
     CompraOutbox,
+    ExistenciaInsumo,
+    MovimientoBodegaCompra,
 )
 
 
@@ -35,6 +38,154 @@ class ComprasRepository:
 
     def __init__(self, db: Session):
         self.db = db
+
+    # ==========================================
+    # BODEGAS
+    # ==========================================
+
+    def obtener_bodega_por_id(self, bodega_id: int) -> Bodega | None:
+        return self.db.get(Bodega, bodega_id)
+
+    def obtener_bodega_por_codigo(self, codigo: str) -> Bodega | None:
+        return (
+            self.db.query(Bodega)
+            .filter(Bodega.codigo == codigo.strip().upper())
+            .first()
+        )
+
+    def listar_bodegas(
+        self,
+        estado: str | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> list[Bodega]:
+        consulta = self.db.query(Bodega)
+        if estado:
+            consulta = consulta.filter(Bodega.estado == estado.strip().upper())
+        return (
+            consulta.order_by(Bodega.nombre.asc(), Bodega.id.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+
+    def contar_bodegas(self, estado: str | None = None) -> int:
+        consulta = self.db.query(func.count(Bodega.id))
+        if estado:
+            consulta = consulta.filter(Bodega.estado == estado.strip().upper())
+        return consulta.scalar() or 0
+
+    def agregar_bodega(self, bodega: Bodega) -> Bodega:
+        self.db.add(bodega)
+        self.db.flush()
+        return bodega
+
+    def actualizar_bodega(self, bodega: Bodega) -> Bodega:
+        self.db.add(bodega)
+        self.db.flush()
+        return bodega
+
+    # ==========================================
+    # EXISTENCIAS Y MOVIMIENTOS DE BODEGA
+    # ==========================================
+
+    def obtener_existencia(
+        self,
+        bodega_id: int,
+        insumo_id: int,
+        unidad_id: int,
+    ) -> ExistenciaInsumo | None:
+        return (
+            self.db.query(ExistenciaInsumo)
+            .filter(
+                ExistenciaInsumo.bodega_id == bodega_id,
+                ExistenciaInsumo.insumo_id == insumo_id,
+                ExistenciaInsumo.unidad_medida_id == unidad_id,
+            )
+            .first()
+        )
+
+    def listar_existencias(
+        self,
+        bodega_id: int | None = None,
+        insumo_id: int | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> list[ExistenciaInsumo]:
+        consulta = self.db.query(ExistenciaInsumo)
+        if bodega_id is not None:
+            consulta = consulta.filter(ExistenciaInsumo.bodega_id == bodega_id)
+        if insumo_id is not None:
+            consulta = consulta.filter(ExistenciaInsumo.insumo_id == insumo_id)
+        return (
+            consulta.order_by(
+                ExistenciaInsumo.bodega_id.asc(),
+                ExistenciaInsumo.insumo_id.asc(),
+                ExistenciaInsumo.unidad_medida_id.asc(),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+
+    def contar_existencias(
+        self,
+        bodega_id: int | None = None,
+        insumo_id: int | None = None,
+    ) -> int:
+        consulta = self.db.query(func.count(ExistenciaInsumo.id))
+        if bodega_id is not None:
+            consulta = consulta.filter(ExistenciaInsumo.bodega_id == bodega_id)
+        if insumo_id is not None:
+            consulta = consulta.filter(ExistenciaInsumo.insumo_id == insumo_id)
+        return consulta.scalar() or 0
+
+    def agregar_existencia(self, existencia: ExistenciaInsumo) -> ExistenciaInsumo:
+        self.db.add(existencia)
+        self.db.flush()
+        return existencia
+
+    def actualizar_existencia(
+        self,
+        existencia: ExistenciaInsumo,
+    ) -> ExistenciaInsumo:
+        self.db.add(existencia)
+        self.db.flush()
+        return existencia
+
+    def obtener_movimiento_por_linea_recepcion(
+        self,
+        recepcion_linea_id: int,
+    ) -> MovimientoBodegaCompra | None:
+        return (
+            self.db.query(MovimientoBodegaCompra)
+            .filter(
+                MovimientoBodegaCompra.recepcion_linea_id == recepcion_linea_id
+            )
+            .first()
+        )
+
+    def listar_movimientos_bodega(
+        self,
+        bodega_id: int | None = None,
+        insumo_id: int | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> list[MovimientoBodegaCompra]:
+        consulta = self.db.query(MovimientoBodegaCompra)
+        if bodega_id is not None:
+            consulta = consulta.filter(MovimientoBodegaCompra.bodega_id == bodega_id)
+        if insumo_id is not None:
+            consulta = consulta.filter(MovimientoBodegaCompra.insumo_id == insumo_id)
+        return (
+            consulta.order_by(
+                MovimientoBodegaCompra.fecha_hora.desc(),
+                MovimientoBodegaCompra.id.desc(),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
 
     # ==========================================
     # CONSULTAS DE PROVEEDORES

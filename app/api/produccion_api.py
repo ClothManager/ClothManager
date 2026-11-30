@@ -1,6 +1,7 @@
 
 import uuid
 
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,8 @@ from app.api.schemas import (
     EnviarOrdenCompraRequest,
     CancelarOrdenCompraRequest,
     RecepcionInsumoCrear,
+    BodegaCrear,
+    BodegaActualizar,
     EtapaRegistroCrear,
     EtapaRegistroRespuesta,
     CerrarEtapaRequest,
@@ -139,6 +142,50 @@ def serializar_recepcion(recepcion):
         "recibida_por": recepcion.recibida_por,
         "observacion": recepcion.observacion,
         "estado": recepcion.estado,
+    }
+
+
+# =====================================================
+# SERIALIZADORES HU-026 - BODEGAS E INVENTARIO
+# =====================================================
+
+def serializar_bodega(bodega):
+    return {
+        "id": bodega.id,
+        "codigo": bodega.codigo,
+        "nombre": bodega.nombre,
+        "ubicacion": bodega.ubicacion,
+        "estado": bodega.estado,
+        "creado_por": bodega.creado_por,
+        "creado_en": bodega.creado_en,
+        "actualizado_en": bodega.actualizado_en,
+    }
+
+
+def serializar_existencia(existencia):
+    return {
+        "id": existencia.id,
+        "bodega_id": existencia.bodega_id,
+        "insumo_id": existencia.insumo_id,
+        "unidad_medida_id": existencia.unidad_medida_id,
+        "cantidad_disponible": str(existencia.cantidad_disponible),
+        "actualizado_en": existencia.actualizado_en,
+    }
+
+
+def serializar_movimiento_bodega(movimiento):
+    return {
+        "id": movimiento.id,
+        "tipo_movimiento": movimiento.tipo_movimiento,
+        "orden_id": movimiento.orden_id,
+        "recepcion_id": movimiento.recepcion_id,
+        "recepcion_linea_id": movimiento.recepcion_linea_id,
+        "insumo_id": movimiento.insumo_id,
+        "bodega_id": movimiento.bodega_id,
+        "cantidad": str(movimiento.cantidad),
+        "unidad_medida_id": movimiento.unidad_medida_id,
+        "fecha_hora": movimiento.fecha_hora,
+        "usuario_id": movimiento.usuario_id,
     }
 
 
@@ -842,7 +889,7 @@ def registrar_recepcion_insumos(
     )
 
     return respuesta_compra(
-        "Recepción registrada. La integración con inventario está pendiente.",
+        "Recepción registrada y enviada a la cola de integración de inventario.",
         serializar_recepcion(recepcion),
         201,
     )
@@ -852,8 +899,8 @@ def registrar_recepcion_insumos(
 def listar_recepciones_insumos(
     proveedor_id: int | None = Query(default=None, gt=0),
     estado: str | None = None,
-    desde=None,
-    hasta=None,
+    desde: datetime | None = None,
+    hasta: datetime | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
     usuario: Usuario = Depends(obtener_usuario_actual),
@@ -963,5 +1010,262 @@ def consultar_historial_compras(
             }
             for item in historial
         ],
+        "trace_id": str(uuid.uuid4()),
+    }
+
+# =====================================================
+# HU-026 - INTEGRACIÓN DE COMPRAS CON INVENTARIO
+# =====================================================
+
+@router.post("/compras/procesar-eventos-outbox")
+def procesar_eventos_outbox(
+    limite: int = Query(default=100, ge=1, le=100),
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    """
+    Procesa los eventos pendientes de integración de recepciones
+    de compras con el inventario.
+    """
+    verificar_permiso_compras(
+        usuario,
+        db,
+        "RECEPCION_INSUMO",
+        "RECIBIR",
+    )
+
+    servicio = obtener_compras_service(db)
+    resultado = servicio.procesar_eventos_pendientes(
+        limite=limite,
+    )
+
+    return {
+        "success": True,
+        "mensaje": "Procesamiento de eventos Outbox ejecutado.",
+        "data": resultado,
+        "trace_id": str(uuid.uuid4()),
+    }
+
+
+
+# =====================================================
+# HU-026 - GESTIÓN DE BODEGAS
+# =====================================================
+
+@router.post(
+    "/bodegas",
+    status_code=status.HTTP_201_CREATED,
+)
+def crear_bodega(
+    datos: BodegaCrear,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(usuario, db, "BODEGA", "CREAR")
+
+    bodega = obtener_compras_service(db).crear_bodega(
+        datos=datos,
+        usuario_id=usuario.id,
+    )
+
+    return respuesta_compra(
+        "Bodega creada correctamente",
+        serializar_bodega(bodega),
+        201,
+    )
+
+
+@router.get("/bodegas")
+def listar_bodegas(
+    estado: str | None = Query(default=None, max_length=20),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(usuario, db, "BODEGA", "CONSULTAR")
+
+    resultado = obtener_compras_service(db).listar_bodegas(
+        estado=estado,
+        page=page,
+        page_size=page_size,
+    )
+
+    return {
+        "success": True,
+        "mensaje": "Bodegas consultadas correctamente",
+        "data": [serializar_bodega(item) for item in resultado["items"]],
+        "meta": {
+            "total": resultado["total"],
+            "page": resultado["page"],
+            "page_size": resultado["page_size"],
+        },
+        "trace_id": str(uuid.uuid4()),
+    }
+
+
+@router.get("/bodegas/{bodega_id}")
+def consultar_bodega(
+    bodega_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(usuario, db, "BODEGA", "CONSULTAR")
+
+    bodega = obtener_compras_service(db).obtener_bodega(bodega_id)
+
+    return respuesta_compra(
+        "Bodega consultada correctamente",
+        serializar_bodega(bodega),
+    )
+
+
+@router.patch("/bodegas/{bodega_id}")
+def actualizar_bodega(
+    bodega_id: int,
+    datos: BodegaActualizar,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(usuario, db, "BODEGA", "ACTUALIZAR")
+
+    bodega = obtener_compras_service(db).actualizar_bodega(
+        bodega_id=bodega_id,
+        datos=datos,
+        usuario_id=usuario.id,
+    )
+
+    return respuesta_compra(
+        "Bodega actualizada correctamente",
+        serializar_bodega(bodega),
+    )
+
+
+@router.patch("/bodegas/{bodega_id}/desactivar")
+def desactivar_bodega(
+    bodega_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(usuario, db, "BODEGA", "DESACTIVAR")
+
+    bodega = obtener_compras_service(db).desactivar_bodega(
+        bodega_id=bodega_id,
+        usuario_id=usuario.id,
+    )
+
+    return respuesta_compra(
+        "Bodega desactivada correctamente",
+        serializar_bodega(bodega),
+    )
+
+
+# =====================================================
+# HU-026 - EXISTENCIAS DE INSUMOS
+# =====================================================
+
+@router.get("/existencias-insumos")
+def listar_existencias_insumos(
+    bodega_id: int | None = Query(default=None, gt=0),
+    insumo_id: int | None = Query(default=None, gt=0),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(usuario, db, "EXISTENCIA_INSUMO", "CONSULTAR")
+
+    resultado = obtener_compras_service(db).listar_existencias(
+        bodega_id=bodega_id,
+        insumo_id=insumo_id,
+        page=page,
+        page_size=page_size,
+    )
+
+    return {
+        "success": True,
+        "mensaje": "Existencias consultadas correctamente",
+        "data": [
+            serializar_existencia(item)
+            for item in resultado["items"]
+        ],
+        "meta": {
+            "total": resultado["total"],
+            "page": resultado["page"],
+            "page_size": resultado["page_size"],
+        },
+        "trace_id": str(uuid.uuid4()),
+    }
+
+
+@router.get("/bodegas/{bodega_id}/existencias")
+def listar_existencias_bodega(
+    bodega_id: int,
+    insumo_id: int | None = Query(default=None, gt=0),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(usuario, db, "EXISTENCIA_INSUMO", "CONSULTAR")
+
+    resultado = obtener_compras_service(db).listar_existencias(
+        bodega_id=bodega_id,
+        insumo_id=insumo_id,
+        page=page,
+        page_size=page_size,
+    )
+
+    return {
+        "success": True,
+        "mensaje": "Existencias de la bodega consultadas correctamente",
+        "data": [
+            serializar_existencia(item)
+            for item in resultado["items"]
+        ],
+        "meta": {
+            "total": resultado["total"],
+            "page": resultado["page"],
+            "page_size": resultado["page_size"],
+        },
+        "trace_id": str(uuid.uuid4()),
+    }
+
+
+# =====================================================
+# HU-026 - MOVIMIENTOS DE INVENTARIO DE COMPRAS
+# =====================================================
+
+@router.get("/movimientos-bodega-compras")
+def listar_movimientos_bodega_compras(
+    bodega_id: int | None = Query(default=None, gt=0),
+    insumo_id: int | None = Query(default=None, gt=0),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificar_permiso_compras(usuario, db, "MOVIMIENTO_BODEGA", "CONSULTAR")
+
+    repositorio = ComprasRepository(db)
+    movimientos = repositorio.listar_movimientos_bodega(
+        bodega_id=bodega_id,
+        insumo_id=insumo_id,
+        page=page,
+        page_size=page_size,
+    )
+
+    return {
+        "success": True,
+        "mensaje": "Movimientos de bodega consultados correctamente",
+        "data": [
+            serializar_movimiento_bodega(item)
+            for item in movimientos
+        ],
+        "meta": {
+            "page": page,
+            "page_size": page_size,
+            "cantidad_devuelta": len(movimientos),
+        },
         "trace_id": str(uuid.uuid4()),
     }

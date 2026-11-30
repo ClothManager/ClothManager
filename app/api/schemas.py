@@ -1496,3 +1496,163 @@ class AvanceVarianteRespuesta(BaseModel):
     porcentaje_avance: Decimal
 
     model_config = ConfigDict(from_attributes=True)
+
+# ==========================================
+# HU-026 - BODEGAS Y EXISTENCIAS DE INSUMOS
+# ==========================================
+
+ESTADOS_BODEGA_VALIDOS = {"ACTIVO", "INACTIVO"}
+
+
+class BodegaCrear(BaseModel):
+    codigo: str = Field(min_length=2, max_length=30)
+    nombre: str = Field(min_length=2, max_length=120)
+    ubicacion: str | None = Field(default=None, max_length=250)
+    estado: str = "ACTIVO"
+
+    @field_validator("codigo")
+    @classmethod
+    def normalizar_codigo_bodega(cls, valor: str) -> str:
+        valor = valor.strip().upper()
+        if not valor:
+            raise ValueError("El código de la bodega es obligatorio")
+        return valor
+
+    @field_validator("nombre")
+    @classmethod
+    def limpiar_nombre_bodega(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El nombre de la bodega es obligatorio")
+        return valor
+
+    @field_validator("ubicacion")
+    @classmethod
+    def limpiar_ubicacion_bodega(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
+
+    @field_validator("estado")
+    @classmethod
+    def validar_estado_bodega(cls, valor: str) -> str:
+        valor = valor.strip().upper()
+        if valor not in ESTADOS_BODEGA_VALIDOS:
+            raise ValueError("El estado debe ser ACTIVO o INACTIVO")
+        return valor
+
+
+class BodegaActualizar(BaseModel):
+    codigo: str | None = Field(default=None, min_length=2, max_length=30)
+    nombre: str | None = Field(default=None, min_length=2, max_length=120)
+    ubicacion: str | None = Field(default=None, max_length=250)
+    estado: str | None = None
+
+    @field_validator("codigo")
+    @classmethod
+    def normalizar_codigo_bodega_actualizado(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().upper()
+        if not valor:
+            raise ValueError("El código de la bodega no puede estar vacío")
+        return valor
+
+    @field_validator("nombre")
+    @classmethod
+    def limpiar_nombre_bodega_actualizado(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El nombre de la bodega no puede estar vacío")
+        return valor
+
+    @field_validator("ubicacion")
+    @classmethod
+    def limpiar_ubicacion_bodega_actualizada(
+        cls, valor: str | None
+    ) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
+
+    @field_validator("estado")
+    @classmethod
+    def validar_estado_bodega_actualizado(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().upper()
+        if valor not in ESTADOS_BODEGA_VALIDOS:
+            raise ValueError("El estado debe ser ACTIVO o INACTIVO")
+        return valor
+
+    @model_validator(mode="after")
+    def validar_campos_bodega_actualizacion(self):
+        if not self.model_fields_set:
+            raise ValueError("Debe enviar al menos un campo para actualizar")
+        return self
+
+
+class BodegaRespuesta(BaseModel):
+    id: int
+    codigo: str
+    nombre: str
+    ubicacion: str | None = None
+    estado: str
+    creado_por: int | None = None
+    creado_en: datetime | None = None
+    actualizado_en: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class BodegasFiltroRequest(ComprasPaginacionRequest):
+    estado: str | None = Field(default=None, max_length=20)
+
+    @field_validator("estado")
+    @classmethod
+    def validar_estado_filtro_bodega(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip().upper()
+        if not valor:
+            return None
+        if valor not in ESTADOS_BODEGA_VALIDOS:
+            raise ValueError("El estado debe ser ACTIVO o INACTIVO")
+        return valor
+
+
+class ExistenciasFiltroRequest(ComprasPaginacionRequest):
+    bodega_id: int | None = Field(default=None, gt=0)
+    insumo_id: int | None = Field(default=None, gt=0)
+
+
+class ExistenciaInsumoRespuesta(BaseModel):
+    id: int
+    bodega_id: int
+    insumo_id: int
+    unidad_medida_id: int
+    cantidad_disponible: Decimal
+    cantidad_reservada: Decimal = Decimal("0")
+    cantidad_cuarentena: Decimal = Decimal("0")
+    actualizado_en: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MovimientoBodegaCompraRespuesta(BaseModel):
+    id: int
+    bodega_id: int
+    insumo_id: int
+    unidad_medida_id: int
+    recepcion_linea_id: int
+    tipo_movimiento: str
+    cantidad: Decimal
+    costo_unitario: Decimal | None = None
+    fecha_hora: datetime | None = None
+    creado_por: int | None = None
+
+    model_config = ConfigDict(from_attributes=True)

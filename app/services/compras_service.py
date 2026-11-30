@@ -7,6 +7,8 @@ import json
 from fastapi import HTTPException, status
 
 from app.domain.compras import (
+    Bodega,
+    Insumo,
     ProveedorInsumo,
     OrdenCompraInsumo,
     OrdenCompraLinea,
@@ -14,6 +16,8 @@ from app.domain.compras import (
     RecepcionInsumoLinea,
     CompraHistorial,
     CompraOutbox,
+    ExistenciaInsumo,
+    MovimientoBodegaCompra,
 )
 from app.domain.usuario import Usuario
 from app.repositories.compras_repository import ComprasRepository
@@ -134,6 +138,269 @@ class ComprasService:
             self._error(404, "La orden de compra no existe")
 
         return orden
+
+    def _obtener_bodega_activa(self, bodega_id: int):
+        """Obtiene una bodega y verifica que pueda recibir inventario."""
+        if bodega_id is None or int(bodega_id) <= 0:
+            self._error(422, "Debe indicar una bodega válida")
+
+        bodega = self.repositorio.db.get(Bodega, int(bodega_id))
+
+        if bodega is None:
+            self._error(404, "La bodega indicada no existe")
+
+        if str(bodega.estado).upper() != "ACTIVO":
+            self._error(422, "No se pueden registrar recepciones en una bodega inactiva")
+
+        return bodega
+
+    # ==========================================
+    # HU-026 - GESTIÓN DE BODEGAS
+    # ==========================================
+
+    def crear_bodega(self, datos, usuario_id: int):
+        """Crea una bodega. Las bodegas se desactivan, no se eliminan."""
+        try:
+            self._obtener_usuario_activo(usuario_id)
+            db = self.repositorio.db
+
+            codigo = str(datos.codigo).strip().upper()
+            nombre = str(datos.nombre).strip()
+            ubicacion = (
+                str(datos.ubicacion).strip()
+                if getattr(datos, "ubicacion", None) is not None
+                else None
+            )
+
+            if not codigo or not nombre:
+                self._error(422, "El código y el nombre de la bodega son obligatorios")
+
+            existente = (
+                db.query(Bodega)
+                .filter(Bodega.codigo == codigo)
+                .first()
+            )
+            if existente is not None:
+                self._error(409, "Ya existe una bodega con ese código")
+
+            bodega = Bodega(
+                codigo=codigo,
+                nombre=nombre,
+                ubicacion=ubicacion,
+                estado="ACTIVO",
+                creado_por=usuario_id,
+                creado_en=self._ahora(),
+                actualizado_en=self._ahora(),
+            )
+            db.add(bodega)
+            db.flush()
+
+            self._guardar_historial(
+                entidad="BODEGA",
+                entidad_id=bodega.id,
+                accion="CREACION",
+                actor_id=usuario_id,
+                despues={
+                    "codigo": bodega.codigo,
+                    "nombre": bodega.nombre,
+                    "ubicacion": bodega.ubicacion,
+                    "estado": bodega.estado,
+                },
+            )
+            self._confirmar()
+            return bodega
+        except Exception:
+            self._rollback()
+            raise
+
+    def listar_bodegas(
+        self,
+        estado: str | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ):
+        if page < 1 or page_size < 1 or page_size > 100:
+            self._error(422, "La paginación debe estar entre 1 y 100 registros")
+
+        consulta = self.repositorio.db.query(Bodega)
+        if estado is not None:
+            estado = estado.strip().upper()
+            if estado not in ESTADOS_PROVEEDOR:
+                self._error(422, "El estado de la bodega debe ser ACTIVO o INACTIVO")
+            consulta = consulta.filter(Bodega.estado == estado)
+
+        total = consulta.count()
+        items = (
+            consulta.order_by(Bodega.nombre.asc(), Bodega.id.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+        }
+
+    def obtener_bodega(self, bodega_id: int):
+        bodega = self.repositorio.db.get(Bodega, bodega_id)
+        if bodega is None:
+            self._error(404, "La bodega no existe")
+        return bodega
+
+    def actualizar_bodega(
+        self,
+        bodega_id: int,
+        datos,
+        usuario_id: int,
+    ):
+        try:
+            self._obtener_usuario_activo(usuario_id)
+            bodega = self.obtener_bodega(bodega_id)
+            cambios = datos.model_dump(exclude_unset=True)
+
+            permitidos = {"nombre", "ubicacion", "estado"}
+            no_permitidos = set(cambios) - permitidos
+            if no_permitidos:
+                self._error(422, "No se permite modificar el código ni otros campos de la bodega")
+
+            antes = {
+                "codigo": bodega.codigo,
+                "nombre": bodega.nombre,
+                "ubicacion": bodega.ubicacion,
+                "estado": bodega.estado,
+            }
+
+            for campo, valor in cambios.items():
+                if isinstance(valor, str):
+                    valor = valor.strip()
+                setattr(bodega, campo, valor)
+
+            if not bodega.nombre:
+                self._error(422, "El nombre de la bodega es obligatorio")
+            if bodega.estado not in {"ACTIVO", "INACTIVO"}:
+                self._error(422, "El estado de la bodega debe ser ACTIVO o INACTIVO")
+
+            bodega.actualizado_en = self._ahora()
+            self.repositorio.db.add(bodega)
+            self.repositorio.db.flush()
+
+            despues = {
+                "codigo": bodega.codigo,
+                "nombre": bodega.nombre,
+                "ubicacion": bodega.ubicacion,
+                "estado": bodega.estado,
+            }
+            self._guardar_historial(
+                entidad="BODEGA",
+                entidad_id=bodega.id,
+                accion="ACTUALIZACION",
+                actor_id=usuario_id,
+                antes=antes,
+                despues=despues,
+            )
+            self._confirmar()
+            return bodega
+        except Exception:
+            self._rollback()
+            raise
+
+    def desactivar_bodega(self, bodega_id: int, usuario_id: int):
+        """Desactivación lógica; conserva movimientos y trazabilidad."""
+        try:
+            self._obtener_usuario_activo(usuario_id)
+            bodega = self.obtener_bodega(bodega_id)
+
+            if bodega.estado == "INACTIVO":
+                self._error(409, "La bodega ya se encuentra inactiva")
+
+            antes = {"estado": bodega.estado}
+            bodega.estado = "INACTIVO"
+            bodega.actualizado_en = self._ahora()
+            self.repositorio.db.add(bodega)
+            self.repositorio.db.flush()
+
+            self._guardar_historial(
+                entidad="BODEGA",
+                entidad_id=bodega.id,
+                accion="DESACTIVACION",
+                actor_id=usuario_id,
+                antes=antes,
+                despues={"estado": bodega.estado},
+            )
+            self._confirmar()
+            return bodega
+        except Exception:
+            self._rollback()
+            raise
+
+    # ==========================================
+    # HU-026 - CONSULTA DE EXISTENCIAS
+    # ==========================================
+
+    def listar_existencias(
+        self,
+        bodega_id: int | None = None,
+        insumo_id: int | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ):
+        """Consulta existencias agrupadas por registro físico de bodega."""
+        if page < 1 or page_size < 1 or page_size > 100:
+            self._error(422, "La paginación debe estar entre 1 y 100 registros")
+
+        db = self.repositorio.db
+        consulta = db.query(ExistenciaInsumo)
+
+        if bodega_id is not None:
+            if db.get(Bodega, bodega_id) is None:
+                self._error(404, "La bodega indicada no existe")
+            consulta = consulta.filter(ExistenciaInsumo.bodega_id == bodega_id)
+
+        if insumo_id is not None:
+            consulta = consulta.filter(ExistenciaInsumo.insumo_id == insumo_id)
+
+        total = consulta.count()
+        items = (
+            consulta.order_by(
+                ExistenciaInsumo.bodega_id.asc(),
+                ExistenciaInsumo.insumo_id.asc(),
+                ExistenciaInsumo.unidad_medida_id.asc(),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+        }
+
+    def obtener_existencia(
+        self,
+        bodega_id: int,
+        insumo_id: int,
+        unidad_id: int,
+    ):
+        db = self.repositorio.db
+        if db.get(Bodega, bodega_id) is None:
+            self._error(404, "La bodega indicada no existe")
+
+        existencia = (
+            db.query(ExistenciaInsumo)
+            .filter(
+                ExistenciaInsumo.bodega_id == bodega_id,
+                ExistenciaInsumo.insumo_id == insumo_id,
+                ExistenciaInsumo.unidad_medida_id == unidad_id,
+            )
+            .first()
+        )
+        if existencia is None:
+            self._error(404, "No existe una existencia para esos criterios")
+        return existencia
 
     def _guardar_historial(
         self,
@@ -368,8 +635,8 @@ class ComprasService:
                     "No se puede crear una orden para un proveedor inactivo",
                 )
 
-            # Normalizar antes de comparar para evitar el error:
-            # TypeError: can't compare offset-naive and offset-aware datetimes.
+            # Normalizar la fecha para evitar comparaciones entre
+            # fechas con y sin zona horaria.
             fecha_requerida_utc = _normalizar_fecha_utc(
                 datos.fecha_requerida
             )
@@ -383,7 +650,65 @@ class ComprasService:
             total = Decimal("0")
             lineas = []
 
+            # La sesión SQLAlchemy pertenece al repositorio.
+            db = self.repositorio.db
+
             for item in datos.lineas:
+                # ======================================
+                # VALIDAR QUE EL INSUMO EXISTA Y ESTÉ ACTIVO
+                # ======================================
+
+                insumo = db.get(
+                    Insumo,
+                    item.insumo_id,
+                )
+
+                if insumo is None:
+                    self._error(
+                        422,
+                        f"El insumo ID {item.insumo_id} no existe",
+                    )
+
+                if not insumo.activo:
+                    self._error(
+                        422,
+                        f"El insumo {insumo.codigo} se encuentra inactivo",
+                    )
+
+                # ======================================
+                # VALIDAR UNIDAD DE MEDIDA DEL CATÁLOGO
+                # ======================================
+
+                if insumo.unidad_medida_id != item.unidad_id:
+                    self._error(
+                        422,
+                        (
+                            "La unidad de medida seleccionada no corresponde "
+                            f"al insumo {insumo.codigo}. "
+                            f"Unidad esperada: {insumo.unidad_medida_id}."
+                        ),
+                    )
+
+                # ======================================
+                # VALIDAR LOS DATOS SNAPSHOT
+                # ======================================
+
+                if item.codigo_snapshot.strip() != insumo.codigo:
+                    self._error(
+                        422,
+                        "El código del insumo no coincide con el catálogo",
+                    )
+
+                if item.nombre_snapshot.strip() != insumo.nombre:
+                    self._error(
+                        422,
+                        "El nombre del insumo no coincide con el catálogo",
+                    )
+
+                # ======================================
+                # VALIDAR CANTIDAD Y COSTO
+                # ======================================
+
                 cantidad = _decimal(
                     item.cantidad_ordenada
                 )
@@ -404,18 +729,24 @@ class ComprasService:
 
                 total += subtotal
 
+                # Los datos descriptivos se toman del catálogo,
+                # no de valores arbitrarios enviados por el cliente.
                 lineas.append(
                     {
-                        "insumo_id": item.insumo_id,
-                        "codigo_snapshot": item.codigo_snapshot,
-                        "nombre_snapshot": item.nombre_snapshot,
-                        "unidad_id": item.unidad_id,
+                        "insumo_id": insumo.id,
+                        "codigo_snapshot": insumo.codigo,
+                        "nombre_snapshot": insumo.nombre,
+                        "unidad_id": insumo.unidad_medida_id,
                         "cantidad_ordenada": cantidad,
                         "cantidad_recibida": Decimal("0"),
                         "costo_unitario": costo,
                         "subtotal": subtotal,
                     }
                 )
+
+            # ======================================
+            # GENERAR CÓDIGO DE ORDEN
+            # ======================================
 
             codigo = (
                 "OC-"
@@ -440,6 +771,10 @@ class ComprasService:
 
             self.repositorio.agregar_orden(orden)
 
+            # ======================================
+            # REGISTRAR LÍNEAS DE COMPRA
+            # ======================================
+
             objetos_linea = []
 
             for item in lineas:
@@ -453,6 +788,10 @@ class ComprasService:
             self.repositorio.agregar_lineas_compra(
                 objetos_linea
             )
+
+            # ======================================
+            # HISTORIAL
+            # ======================================
 
             self._guardar_historial(
                 entidad="ORDEN_COMPRA",
@@ -771,6 +1110,9 @@ class ComprasService:
             if existente is not None:
                 return existente
 
+            # La recepción siempre debe quedar asociada a una bodega activa.
+            bodega = self._obtener_bodega_activa(datos.bodega_id)
+
             orden = self._obtener_orden(datos.orden_id)
 
             if orden.estado not in {
@@ -884,7 +1226,7 @@ class ComprasService:
 
             recepcion = RecepcionInsumo(
                 orden_id=orden.id,
-                bodega_id=datos.bodega_id,
+                bodega_id=bodega.id,
                 event_id=datos.event_id,
                 proveedor_documento=datos.proveedor_documento,
                 fecha_recepcion=datos.fecha_recepcion,
@@ -926,7 +1268,7 @@ class ComprasService:
                 "orden_id": orden.id,
                 "orden_codigo": orden.codigo,
                 "recepcion_id": recepcion.id,
-                "bodega_id": datos.bodega_id,
+                "bodega_id": bodega.id,
                 "fecha_recepcion": datos.fecha_recepcion,
                 "actor_id": usuario_id,
                 "lineas": [
@@ -1140,3 +1482,264 @@ class ComprasService:
         return self.repositorio.listar_eventos_pendientes(
             limite
         )
+
+    def procesar_eventos_pendientes(
+        self,
+        limite: int = 100,
+    ):
+        """Integra las recepciones de compras con el inventario.
+
+        Solo ingresa cantidades aceptadas. La restricción única sobre
+        recepcion_linea_id impide registrar dos movimientos para la misma
+        línea de recepción.
+        """
+        if limite < 1 or limite > 100:
+            self._error(422, "El límite debe estar entre 1 y 100")
+
+        db = self.repositorio.db
+        eventos = self.repositorio.listar_eventos_pendientes(limite)
+        event_ids = [evento.event_id for evento in eventos]
+
+        resultados = {"procesados": 0, "errores": 0, "resultados": []}
+
+        for event_id in event_ids:
+            try:
+                evento = self.repositorio.obtener_evento_outbox(event_id)
+                if evento is None or evento.estado != "PENDIENTE":
+                    continue
+
+                if evento.tipo_evento != "ENTRADA_INSUMOS_COMPRA":
+                    raise ValueError(
+                        f"Tipo de evento no soportado: {evento.tipo_evento}"
+                    )
+
+                payload = json.loads(evento.payload)
+                if payload.get("event_id") != evento.event_id:
+                    raise ValueError("El event_id del payload no coincide")
+
+                recepcion_id = int(payload["recepcion_id"])
+                orden_id = int(payload["orden_id"])
+                actor_id = int(payload["actor_id"])
+                bodega_id = int(payload["bodega_id"])
+
+                recepcion = db.get(RecepcionInsumo, recepcion_id)
+                if recepcion is None:
+                    raise ValueError(f"No existe la recepción {recepcion_id}")
+                if recepcion.event_id != evento.event_id:
+                    raise ValueError(
+                        "La recepción no corresponde al evento de integración"
+                    )
+
+                if recepcion.bodega_id != bodega_id:
+                    raise ValueError(
+                        "La bodega del evento no coincide con la bodega de la recepción"
+                    )
+
+                bodega = db.get(Bodega, bodega_id)
+                if bodega is None:
+                    raise ValueError(
+                        f"No existe la bodega {bodega_id} asociada a la recepción"
+                    )
+
+                orden = db.get(OrdenCompraInsumo, orden_id)
+                if orden is None or recepcion.orden_id != orden_id:
+                    raise ValueError(
+                        "La orden indicada no corresponde a la recepción"
+                    )
+
+                usuario = self._obtener_usuario_activo(actor_id)
+
+                lineas_recepcion = (
+                    db.query(RecepcionInsumoLinea)
+                    .filter(
+                        RecepcionInsumoLinea.recepcion_id == recepcion.id
+                    )
+                    .all()
+                )
+                lineas_por_orden = {
+                    linea.orden_linea_id: linea for linea in lineas_recepcion
+                }
+
+                lineas_payload = payload.get("lineas", [])
+                if not isinstance(lineas_payload, list):
+                    raise ValueError("El listado de líneas del evento no es válido")
+
+                movimientos_creados = 0
+                cantidad_ingresada_total = Decimal("0")
+                lineas_evento_procesadas = set()
+
+                for item in lineas_payload:
+                    orden_linea_id = int(item["orden_linea_id"])
+
+                    if orden_linea_id in lineas_evento_procesadas:
+                        raise ValueError(
+                            f"La línea de orden {orden_linea_id} está duplicada en el evento"
+                        )
+                    lineas_evento_procesadas.add(orden_linea_id)
+                    linea_recepcion = lineas_por_orden.get(orden_linea_id)
+                    if linea_recepcion is None:
+                        raise ValueError(
+                            "No se encontró la línea de recepción para la línea "
+                            f"de orden {orden_linea_id}"
+                        )
+
+                    cantidad_aceptada = _decimal(
+                        item.get("cantidad_aceptada")
+                    )
+                    if cantidad_aceptada <= 0:
+                        continue
+
+                    if cantidad_aceptada != _decimal(
+                        linea_recepcion.cantidad_aceptada
+                    ):
+                        raise ValueError(
+                            "La cantidad aceptada del evento no coincide con "
+                            "la cantidad registrada en la recepción"
+                        )
+
+                    # Si el movimiento existe, no se vuelve a sumar stock.
+                    movimiento_existente = (
+                        db.query(MovimientoBodegaCompra)
+                        .filter(
+                            MovimientoBodegaCompra.recepcion_linea_id
+                            == linea_recepcion.id
+                        )
+                        .first()
+                    )
+                    if movimiento_existente is not None:
+                        continue
+
+                    insumo_id = int(item["insumo_id"])
+                    unidad_id = int(item["unidad_id"])
+                    linea_orden = db.get(OrdenCompraLinea, orden_linea_id)
+
+                    if linea_orden is None or linea_orden.orden_id != orden.id:
+                        raise ValueError(
+                            "La línea no pertenece a la orden indicada"
+                        )
+                    if (
+                        linea_orden.insumo_id != insumo_id
+                        or linea_orden.unidad_id != unidad_id
+                    ):
+                        raise ValueError(
+                            "El insumo o la unidad no coinciden con la línea "
+                            "original de la orden"
+                        )
+
+                    existencia = (
+                        db.query(ExistenciaInsumo)
+                        .filter(
+                            ExistenciaInsumo.insumo_id == insumo_id,
+                            ExistenciaInsumo.unidad_medida_id == unidad_id,
+                            ExistenciaInsumo.bodega_id == bodega_id,
+                        )
+                        .with_for_update()
+                        .first()
+                    )
+                    if existencia is None:
+                        existencia = ExistenciaInsumo(
+                            insumo_id=insumo_id,
+                            unidad_medida_id=unidad_id,
+                            bodega_id=bodega_id,
+                            cantidad_disponible=Decimal("0"),
+                            actualizado_en=self._ahora(),
+                        )
+                        db.add(existencia)
+                        db.flush()
+
+                    existencia.cantidad_disponible = (
+                        _decimal(existencia.cantidad_disponible)
+                        + cantidad_aceptada
+                    )
+                    existencia.actualizado_en = self._ahora()
+                    db.add(existencia)
+
+                    movimiento = MovimientoBodegaCompra(
+                        tipo_movimiento="ENTRADA",
+                        bodega_id=bodega_id,
+                        orden_id=orden.id,
+                        recepcion_id=recepcion.id,
+                        recepcion_linea_id=linea_recepcion.id,
+                        insumo_id=insumo_id,
+                        cantidad=cantidad_aceptada,
+                        unidad_medida_id=unidad_id,
+                        fecha_hora=recepcion.fecha_recepcion,
+                        usuario_id=usuario.id,
+                    )
+                    db.add(movimiento)
+                    db.flush()
+
+                    movimientos_creados += 1
+                    cantidad_ingresada_total += cantidad_aceptada
+
+                # Existencias, movimientos, recepción y evento se confirman
+                # en una sola transacción.
+                recepcion.estado = "CONFIRMADA"
+                evento.estado = "PROCESADO"
+                evento.procesado_en = self._ahora()
+                db.add(recepcion)
+                db.add(evento)
+
+                self._guardar_historial(
+                    entidad="RECEPCION",
+                    entidad_id=recepcion.id,
+                    accion="INTEGRACION_INVENTARIO",
+                    actor_id=usuario.id,
+                    despues={
+                        "event_id": evento.event_id,
+                        "estado": recepcion.estado,
+                        "movimientos_creados": movimientos_creados,
+                        "cantidad_ingresada": cantidad_ingresada_total,
+                    },
+                )
+                self._confirmar()
+
+                resultados["procesados"] += 1
+                resultados["resultados"].append({
+                    "event_id": event_id,
+                    "estado": "PROCESADO",
+                    "movimientos_creados": movimientos_creados,
+                    "cantidad_ingresada": str(cantidad_ingresada_total),
+                })
+
+            except Exception as exc:
+                # Ningún incremento parcial sobrevive a un error.
+                self._rollback()
+
+                # Se registra el fallo en una transacción separada.
+                try:
+                    evento_error = self.repositorio.obtener_evento_outbox(
+                        event_id
+                    )
+                    if evento_error is not None:
+                        evento_error.intentos = int(
+                            evento_error.intentos or 0
+                        ) + 1
+                        evento_error.estado = "ERROR"
+                        db.add(evento_error)
+
+                        try:
+                            payload_error = json.loads(evento_error.payload)
+                            recepcion_error = db.get(
+                                RecepcionInsumo,
+                                int(payload_error["recepcion_id"]),
+                            )
+                            if recepcion_error is not None:
+                                recepcion_error.estado = "ERROR_INTEGRACION"
+                                db.add(recepcion_error)
+                        except (KeyError, TypeError, ValueError,
+                                json.JSONDecodeError):
+                            pass
+
+                        self._confirmar()
+                except Exception:
+                    self._rollback()
+
+                resultados["errores"] += 1
+                resultados["resultados"].append({
+                    "event_id": event_id,
+                    "estado": "ERROR",
+                    "detalle": str(exc),
+                })
+
+        return resultados
