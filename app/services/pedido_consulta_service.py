@@ -143,6 +143,8 @@ class PedidoConsultaService:
             conciliacion, moneda, total, responsable, cliente_id = None, pedido.moneda, pedido.total, pedido.creado_por, None
         else:
             codigo, external, estado, pago = pedido.codigo, None, pedido.estado, None
+            if self.repo.pedido_mayorista_cancelado(pedido.id):
+                estado = "CANCELADO"
             conciliacion, moneda, total, responsable, cliente_id = None, pedido.moneda, pedido.total, pedido.creado_por, pedido.cliente_id
         fecha = self._fecha(self._fecha_creacion(canal, pedido))
         return {"id": codigo, "codigo": codigo, "canal": canal, "identificadorExterno": external,

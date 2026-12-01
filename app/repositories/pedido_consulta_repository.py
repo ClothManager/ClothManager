@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.domain.pedido_mayorista import HistorialPedidoMayorista, PedidoMayorista
 from app.domain.pedido_web import EventoIntegracionWeb, PedidoWeb
 from app.domain.pedido_whatsapp import HistorialPedidoWhatsApp, PedidoWhatsApp
+from app.domain.modificacion_preventa import CancelacionExcepcionalPedidoMayorista
 from app.domain.usuario import Rol, Usuario, UsuarioRol
 
 
@@ -72,3 +73,6 @@ class PedidoConsultaRepository:
 
     def actor(self, usuario_id: int | None) -> Usuario | None:
         return self.db.get(Usuario, usuario_id) if usuario_id is not None else None
+
+    def pedido_mayorista_cancelado(self, pedido_id: int) -> bool:
+        return self.db.query(CancelacionExcepcionalPedidoMayorista.id).filter_by(pedido_id=pedido_id).first() is not None

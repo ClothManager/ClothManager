@@ -8,6 +8,7 @@ from app.domain.plan_talla_referencia import PlanTallaReferencia
 from app.domain.precio_referencia import PrecioReferencia
 from app.domain.referencia import Referencia
 from app.domain.pedido_mayorista import HistorialPedidoMayorista, PedidoMayorista
+from app.domain.modificacion_preventa import CancelacionExcepcionalPedidoMayorista
 from app.domain.usuario import Rol, UsuarioRol
 
 
@@ -55,13 +56,22 @@ class PedidoMayoristaRepository:
     def pedido(self, pedido_id: int):
         return self.db.query(PedidoMayorista).options(joinedload(PedidoMayorista.lineas)).filter(PedidoMayorista.id == pedido_id).first()
 
+    def pedido_cancelado(self, pedido_id: int) -> bool:
+        return self.db.query(CancelacionExcepcionalPedidoMayorista.id).filter_by(pedido_id=pedido_id).first() is not None
+
     def por_idempotencia(self, clave: str):
         return self.db.query(PedidoMayorista).options(joinedload(PedidoMayorista.lineas)).filter_by(idempotency_key=clave).first()
 
     def listar(self, cliente_id=None, estado=None, modalidad=None, desde=None, hasta=None, page=1, page_size=50):
         q = self.db.query(PedidoMayorista)
         if cliente_id: q = q.filter(PedidoMayorista.cliente_id == cliente_id)
-        if estado: q = q.filter(PedidoMayorista.estado == estado)
+        cancelacion = self.db.query(CancelacionExcepcionalPedidoMayorista.id).filter(
+            CancelacionExcepcionalPedidoMayorista.pedido_id == PedidoMayorista.id
+        ).exists()
+        estado = estado.upper() if estado else None
+        if estado == "CANCELADO": q = q.filter(cancelacion)
+        elif estado == "CONFIRMADO": q = q.filter(PedidoMayorista.estado == estado, ~cancelacion)
+        elif estado: q = q.filter(PedidoMayorista.estado == estado)
         if modalidad: q = q.filter(PedidoMayorista.lineas.any(modalidad=modalidad))
         if desde: q = q.filter(PedidoMayorista.fecha_pedido >= desde)
         if hasta: q = q.filter(PedidoMayorista.fecha_pedido <= hasta)
