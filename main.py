@@ -4,10 +4,26 @@ from app.api.coleccion_api import router as coleccion_router
 from app.domain.coleccion import Coleccion
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from app.api.precio_cliente_api import router as precio_cliente_router
+from app.api.pedido_web_api import router as pedido_web_router
+from app.api.pedido_mayorista_api import router as pedido_mayorista_router
+from app.api.pedido_whatsapp_api import router as pedido_whatsapp_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
     ClienteMayorista,
     HistorialClasificacionCliente,
+)
+from app.api.precio_referencia_api import router as precio_referencia_router
+from app.domain.precio_referencia import PrecioReferencia
+from app.domain.pedido_mayorista import HistorialPedidoMayorista, PedidoMayorista, PedidoMayoristaLinea
+from app.domain.pedido_whatsapp import HistorialPedidoWhatsApp, PedidoWhatsApp, PedidoWhatsAppLinea
+from app.domain.pedido_web import (
+    EventoIntegracionWeb,
+    PedidoWeb,
+    PedidoWebCompradorSnapshot,
+    PedidoWebDireccionSnapshot,
+    PedidoWebLinea,
+
 )
 from app.domain.referencia import Referencia
 from app.domain.catalogo import (
@@ -21,6 +37,16 @@ from app.api.referencia_api import (
     coleccion_router as coleccion_referencias_router,
 )
 from app.api.referencia_api import router as referencia_router
+from app.api.compra_insumo_api import router as compra_insumo_router
+from app.domain.compra_insumo import (
+    CompraInsumo,
+    CompraInsumoDetalle,
+    ExistenciaInsumo,
+    MovimientoBodega,
+    Proveedor,
+    RecepcionInsumo,
+    RecepcionInsumoDetalle,
+)
 from app.domain.referencia import Referencia
 from app.api.catalogo_api import router as catalogo_router
 from app.api.parametro_api import router as parametro_router
@@ -28,6 +54,8 @@ from app.api.rol_api import router as rol_router
 from app.api.usuario_api import router as usuario_router
 from app.core.database import Base, SessionLocal, engine
 from app.core.errores import registrar_manejadores
+from app.domain.plan_talla_referencia import PlanTallaReferencia
+from app.api.plan_talla_api import router as plan_talla_router
 from app.core.seed_catalogos import sembrar_catalogos_base
 from app.domain.autenticacion import (
     CredencialUsuario,
@@ -49,7 +77,13 @@ from app.domain.usuario import (
     Usuario,
     UsuarioRol,
 )
+from app.api.insumo_api import (
+    insumos_router,
+    referencias_router as referencia_insumos_router,
+)
+from app.domain.insumo import Insumo, RequerimientoInsumoReferencia
 
+from app.api.pedido_consulta_api import router as pedido_consulta_router
 
 load_dotenv()
 
@@ -112,6 +146,16 @@ app.include_router(coleccion_router)
 app.include_router(referencia_router)
 app.include_router(coleccion_referencias_router)
 app.include_router(cliente_mayorista_router)
+app.include_router(plan_talla_router)
+app.include_router(precio_referencia_router)
+app.include_router(insumos_router)
+app.include_router(referencia_insumos_router)
+app.include_router(compra_insumo_router)
+app.include_router(precio_cliente_router)
+app.include_router(pedido_web_router)
+app.include_router(pedido_mayorista_router)
+app.include_router(pedido_whatsapp_router)
+app.include_router(pedido_consulta_router)
 registrar_manejadores(app)
 
 
