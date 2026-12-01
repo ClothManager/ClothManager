@@ -1,4 +1,5 @@
 import os
+from sqlalchemy import inspect, text
 from app.domain.coleccion import Coleccion, SecuenciaColeccion
 from app.api.coleccion_api import router as coleccion_router
 from app.domain.coleccion import Coleccion
@@ -84,6 +85,8 @@ from app.api.insumo_api import (
 from app.domain.insumo import Insumo, RequerimientoInsumoReferencia
 
 from app.api.pedido_consulta_api import router as pedido_consulta_router
+from app.api.modificacion_preventa_api import router as modificacion_preventa_router
+from app.domain.modificacion_preventa import (CancelacionExcepcionalPedidoMayorista, DetalleSolicitudModificacionPreventa, HistorialModificacionPreventa, SolicitudModificacionPreventa, VersionDemandaPreventa)
 
 load_dotenv()
 
@@ -97,6 +100,16 @@ Base.metadata.create_all(bind=engine)
 @app.on_event("startup")
 def crear_tablas():
     Base.metadata.create_all(bind=engine)
+    columnas_solicitudes = {
+        columna["name"]
+        for columna in inspect(engine).get_columns("solicitudes_modificacion_preventa")
+    }
+    if "cancelar_pedido" not in columnas_solicitudes:
+        with engine.begin() as conexion:
+            conexion.execute(text(
+                "ALTER TABLE solicitudes_modificacion_preventa "
+                "ADD COLUMN cancelar_pedido BOOLEAN NOT NULL DEFAULT 0"
+            ))
 
     tallas_iniciales = [
         ("S", "S", 1),
@@ -156,6 +169,7 @@ app.include_router(pedido_web_router)
 app.include_router(pedido_mayorista_router)
 app.include_router(pedido_whatsapp_router)
 app.include_router(pedido_consulta_router)
+app.include_router(modificacion_preventa_router)
 registrar_manejadores(app)
 
 

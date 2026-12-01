@@ -8,6 +8,7 @@ from pydantic import (
     Field,
     StrictInt,
     field_validator,
+    model_validator,
 )
 
 
@@ -1278,3 +1279,64 @@ class PedidoWhatsAppCancelar(BaseModel):
         if len(valor) < 5:
             raise ValueError("Indica el motivo de cancelación")
         return valor
+
+# HU15: modificaciones excepcionales sobre pedidos de preventa cerrada
+class CambioCantidadPreventa(BaseModel):
+    linea_pedido_id: int = Field(gt=0, alias="lineaPedidoId")
+    cantidades_solicitadas: dict[str, StrictInt] = Field(alias="cantidadesSolicitadas")
+    retirar: bool = False
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("cantidades_solicitadas")
+    @classmethod
+    def validar_cantidades_solicitud(cls, valor: dict[str, int]) -> dict[str, int]:
+        permitidas = {"S", "M", "L", "XL", "XXL"}
+        if not valor or set(valor) - permitidas:
+            raise ValueError("Solo se permiten las tallas S, M, L, XL y XXL")
+        if any(cantidad < 0 for cantidad in valor.values()):
+            raise ValueError("Las cantidades no pueden ser negativas")
+        return valor
+
+
+class SolicitudModificacionPreventaCrear(BaseModel):
+    coleccion_id: int = Field(gt=0, alias="coleccionId")
+    motivo: str = Field(min_length=5, max_length=500)
+    evidencia_cliente: str = Field(min_length=5, max_length=300, alias="evidenciaCliente")
+    clave_idempotencia: str = Field(min_length=8, max_length=100, alias="claveIdempotencia")
+    cancelar_pedido: bool = Field(default=False, alias="cancelarPedido")
+    cambios: list[CambioCantidadPreventa] = Field(default_factory=list, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @model_validator(mode="after")
+    def validar_tipo_solicitud(self):
+        if self.cancelar_pedido and self.cambios:
+            raise ValueError("Una cancelación de pedido no admite cambios por línea")
+        if not self.cancelar_pedido and not self.cambios:
+            raise ValueError("Incluye al menos un cambio por talla o marca cancelarPedido como true")
+        ids = [c.linea_pedido_id for c in self.cambios]
+        if len(ids) != len(set(ids)):
+            raise ValueError("No repitas líneas en la solicitud")
+        for cambio in self.cambios:
+            total = sum(cambio.cantidades_solicitadas.values())
+            if cambio.retirar and total != 0:
+                raise ValueError("Una línea retirada debe quedar con cero unidades")
+            if not cambio.retirar and total == 0:
+                raise ValueError("Una línea con todas las tallas en cero debe marcarse para retiro")
+        return self
+
+
+class ModificacionPreventaAprobar(BaseModel):
+    version_pedido_consultada: int = Field(ge=1, alias="versionPedidoConsultada")
+    clave_idempotencia: str = Field(min_length=8, max_length=100, alias="claveIdempotencia")
+    motivo_decision: str = Field(min_length=5, max_length=500, alias="motivoDecision")
+    resolucion_impacto_produccion: str | None = Field(default=None, min_length=5, max_length=500, alias="resolucionImpactoProduccion")
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class ModificacionPreventaRechazar(BaseModel):
+    motivo: str = Field(min_length=5, max_length=500)
+
+    model_config = ConfigDict(extra="forbid")

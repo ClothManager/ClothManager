@@ -138,6 +138,7 @@ class PedidoMayoristaService:
         self._permiso(usuario_id, "CONFIRMAR")
         pedido = self.repo.pedido(pedido_id)
         if pedido is None: raise self._error("ORDER_NOT_FOUND", "El pedido mayorista no existe.", 404)
+        if self.repo.pedido_cancelado(pedido.id): raise self._error("ORDER_CANCELLED", "El pedido fue cancelado y no puede confirmarse nuevamente.", 409)
         if pedido.estado == "CONFIRMADO": return self._respuesta(pedido, "El pedido ya estaba confirmado.", duplicado=True)
         cliente, tipo = self._cliente(pedido.cliente_id)
         if tipo.codigo != pedido.clasificacion_snapshot: raise self._error("CUSTOMER_CLASSIFICATION_CHANGED", "Cambió la clasificación del cliente; actualiza el borrador para revisar los precios.", 409)
@@ -171,7 +172,8 @@ class PedidoMayoristaService:
 
     def _representar(self, p):
         modalidades = sorted({linea.modalidad for linea in p.lineas})
-        return {"pedidoId": p.codigo, "id": p.id, "clienteId": p.cliente_id, "cliente": p.cliente_snapshot, "tipoMayorista": p.clasificacion_snapshot, "estado": p.estado, "modalidades": modalidades, "moneda": p.moneda,
+        estado = "CANCELADO" if self.repo.pedido_cancelado(p.id) else p.estado
+        return {"pedidoId": p.codigo, "id": p.id, "clienteId": p.cliente_id, "cliente": p.cliente_snapshot, "tipoMayorista": p.clasificacion_snapshot, "estado": estado, "modalidades": modalidades, "moneda": p.moneda,
                 "fechaPedido": p.fecha_pedido.isoformat(), "fechaRequerida": p.fecha_requerida.isoformat() if p.fecha_requerida else None,
                 "lineas": [{"id": l.id, "referenciaId": l.referencia_id, "referencia": l.referencia_snapshot, "colorId": l.color_id, "color": l.color_snapshot,
                             "modalidad": l.modalidad, "coleccionId": l.coleccion_id, "coleccion": l.coleccion_snapshot,
