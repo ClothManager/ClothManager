@@ -14,6 +14,7 @@ from app.api.ejecucion_corte_api import router as ejecucion_corte_router
 from app.api.orden_trazo_complementaria_api import (
     router as orden_trazo_complementaria_router,
 )
+from app.api.fusionado_api import router as fusionado_router
 from app.api.pedido_whatsapp_api import router as pedido_whatsapp_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
@@ -61,7 +62,10 @@ from app.api.rol_api import router as rol_router
 from app.api.usuario_api import router as usuario_router
 from app.core.database import Base, SessionLocal, engine
 from app.core.errores import registrar_manejadores
-from app.core.migraciones import migrar_estados_cierre_orden_trazo
+from app.core.migraciones import (
+    migrar_estados_cierre_orden_trazo,
+    migrar_esquema_lotes_fusionado,
+)
 from app.domain.plan_talla_referencia import PlanTallaReferencia
 from app.domain.plan_unidades_local import PlanProduccionColeccionSnapshot
 from app.domain.orden_trazo import OrdenTrazo, OrdenTrazoTalla
@@ -74,6 +78,7 @@ from app.domain.orden_trazo_complementaria import (
     HistorialOrdenTrazoComplementaria,
     OrdenTrazoComplementaria,
 )
+from app.domain.fusionado import HistorialFusionado, LoteFusionado, RegistroFusionado
 from app.api.plan_talla_api import router as plan_talla_router
 from app.core.seed_catalogos import sembrar_catalogos_base
 from app.domain.autenticacion import (
@@ -122,6 +127,7 @@ Base.metadata.create_all(bind=engine)
 def crear_tablas():
     Base.metadata.create_all(bind=engine)
     migrar_estados_cierre_orden_trazo()
+    migrar_esquema_lotes_fusionado()
     columnas_solicitudes = {
         columna["name"]
         for columna in inspect(engine).get_columns("solicitudes_modificacion_preventa")
@@ -210,6 +216,7 @@ app.include_router(plan_unidades_local_router)
 app.include_router(orden_trazo_router)
 app.include_router(ejecucion_corte_router)
 app.include_router(orden_trazo_complementaria_router)
+app.include_router(fusionado_router)
 registrar_manejadores(app)
 
 

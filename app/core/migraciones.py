@@ -1,4 +1,5 @@
 import re
+import json
 
 from app.core.database import engine
 
@@ -129,5 +130,61 @@ def migrar_estados_cierre_orden_trazo() -> None:
     finally:
         if foreign_keys_estaban_activos:
             cursor.execute("PRAGMA foreign_keys = ON")
+        cursor.close()
+        conexion.close()
+
+
+def migrar_esquema_lotes_fusionado() -> None:
+    """Agrega las columnas de trazabilidad de corte a lotes SQLite preexistentes."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    conexion = engine.raw_connection()
+    cursor = conexion.cursor()
+    try:
+        tabla = cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='lotes_fusionado'"
+        ).fetchone()
+        if tabla is None:
+            return
+
+        columnas = {
+            fila[1] for fila in cursor.execute("PRAGMA table_info('lotes_fusionado')").fetchall()
+        }
+        if "cierre_corte_id" not in columnas:
+            cursor.execute(
+                "ALTER TABLE lotes_fusionado ADD COLUMN cierre_corte_id "
+                "INTEGER REFERENCES cierres_corte_trazo(id) ON DELETE RESTRICT"
+            )
+            cursor.execute(
+                "UPDATE lotes_fusionado SET cierre_corte_id = "
+                "(SELECT id FROM cierres_corte_trazo "
+                "WHERE cierres_corte_trazo.orden_trazo_id = lotes_fusionado.orden_trazo_id)"
+            )
+
+        if "registros_corte_ids" not in columnas:
+            cursor.execute(
+                "ALTER TABLE lotes_fusionado ADD COLUMN registros_corte_ids "
+                "JSON NOT NULL DEFAULT '[]'"
+            )
+
+        filas = cursor.execute(
+            "SELECT id, orden_trazo_id FROM lotes_fusionado"
+        ).fetchall()
+        for lote_id, orden_id in filas:
+            registros = cursor.execute(
+                "SELECT id FROM registros_corte_trazo "
+                "WHERE orden_trazo_id = ? ORDER BY id",
+                (orden_id,),
+            ).fetchall()
+            cursor.execute(
+                "UPDATE lotes_fusionado SET registros_corte_ids = ? WHERE id = ?",
+                (json.dumps([registro[0] for registro in registros]), lote_id),
+            )
+        conexion.commit()
+    except Exception:
+        conexion.rollback()
+        raise
+    finally:
         cursor.close()
         conexion.close()
