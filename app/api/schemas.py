@@ -1554,3 +1554,63 @@ class OrdenTrazoComplementariaCancelar(BaseModel):
         if len(valor) < 5:
             raise ValueError("El motivo debe tener al menos cinco caracteres")
         return valor
+
+
+class FusionadoSesionCrear(BaseModel):
+    orden_trazo_id: str | None = Field(default=None, alias="ordenTrazoId", max_length=40)
+    cantidades_procesadas_por_talla: dict[str, Any] = Field(
+        alias="cantidadesProcesadasPorTalla"
+    )
+    cantidades_observadas_por_talla: dict[str, Any] = Field(
+        default_factory=dict, alias="cantidadesObservadasPorTalla"
+    )
+    motivo_observacion: str | None = Field(
+        default=None, alias="motivoObservacion", max_length=500
+    )
+    clave_idempotencia: str = Field(
+        alias="claveIdempotencia", min_length=8, max_length=100
+    )
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("orden_trazo_id", "motivo_observacion", "clave_idempotencia")
+    @classmethod
+    def limpiar_texto_fusionado(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        if not valor:
+            return None
+        return valor
+
+
+class FusionadoSesionCorregir(FusionadoSesionCrear):
+    motivo: str = Field(min_length=5, max_length=500)
+
+    @field_validator("motivo")
+    @classmethod
+    def limpiar_motivo_correccion(cls, valor: str) -> str:
+        valor = valor.strip()
+        if len(valor) < 5:
+            raise ValueError("Indica un motivo de corrección de al menos cinco caracteres")
+        return valor
+
+
+class FusionadoCerrar(BaseModel):
+    estado: Literal["COMPLETO", "PARCIAL"]
+    cantidades_pendientes_justificadas_por_talla: dict[str, Any] = Field(
+        default_factory=dict, alias="cantidadesPendientesJustificadasPorTalla"
+    )
+    motivo_pendiente: str | None = Field(
+        default=None, alias="motivoPendiente", max_length=500
+    )
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("motivo_pendiente")
+    @classmethod
+    def limpiar_motivo_pendiente(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
