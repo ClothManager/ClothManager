@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from app.repositories.ejecucion_corte_repository import EjecucionCorteRepository
 
 TALLAS_CORTE = ("S", "M", "L", "XL", "XXL")
 ESTADOS_ORDEN_ABIERTA = {"PENDIENTE_TRAZO", "EN_CORTE"}
+logger = logging.getLogger(__name__)
 
 
 class EjecucionCorteService:
@@ -522,7 +524,7 @@ class EjecucionCorteService:
                     "No se puede cerrar como completo: faltan unidades o hay asignaciones pendientes.",
                     409,
                 )
-            nuevo_estado_orden = "CORTE_COMPLETO"
+            nuevo_estado_orden = "CORTE_COMPLETADO"
         elif estado_cierre == "PARCIAL":
             if any(avance["sinAsignarPorTalla"].values()) or pendientes or excedentes:
                 raise self._error(
@@ -559,8 +561,20 @@ class EjecucionCorteService:
             self.repo.confirmar()
         except IntegrityError as exc:
             self.repo.deshacer()
+            if self.repo.cierre_orden(orden_id) is not None:
+                raise self._error(
+                    "INVALID_ORDER_STATE",
+                    "El corte de esta orden ya fue cerrado.",
+                    409,
+                ) from exc
+            logger.exception(
+                "Error de integridad al guardar el cierre del corte de la orden %s",
+                orden_id,
+            )
             raise self._error(
-                "INVALID_ORDER_STATE", "El corte de esta orden ya fue cerrado.", 409
+                "INTERNAL_ERROR",
+                "No fue posible guardar el cierre del corte.",
+                500,
             ) from exc
         except Exception:
             self.repo.deshacer()

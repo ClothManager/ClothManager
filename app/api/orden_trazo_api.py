@@ -35,7 +35,11 @@ def listar_ordenes_trazo(
     color_id: int | None = Query(default=None, alias="colorId", gt=0),
     estado: str | None = Query(
         default=None,
-        pattern="^(PENDIENTE_TRAZO|TRAZO_ASIGNADO|EN_CORTE|CORTE_COMPLETADO|CANCELADA)$",
+        pattern=(
+            "^(PENDIENTE_TRAZO|TRAZO_ASIGNADO|EN_CORTE|CORTE_COMPLETADO|"
+            "CORTE_COMPLETO|"
+            "CORTE_PARCIAL|CORTE_CERRADO_DIFERENCIA|CANCELADA)$"
+        ),
     ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100, alias="pageSize"),
