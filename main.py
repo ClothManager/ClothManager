@@ -83,6 +83,9 @@ from app.api.insumo_api import (
     referencias_router as referencia_insumos_router,
 )
 from app.domain.insumo import Insumo, RequerimientoInsumoReferencia
+from app.api.pedido_consolidado_api import (
+    router as pedido_consolidado_router,
+)
 
 from app.api.pedido_consulta_api import router as pedido_consulta_router
 from app.api.modificacion_preventa_api import router as modificacion_preventa_router
@@ -170,6 +173,7 @@ app.include_router(pedido_mayorista_router)
 app.include_router(pedido_whatsapp_router)
 app.include_router(pedido_consulta_router)
 app.include_router(modificacion_preventa_router)
+app.include_router(pedido_consolidado_router)
 registrar_manejadores(app)
 
 
