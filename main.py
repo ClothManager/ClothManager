@@ -10,6 +10,7 @@ from app.api.pedido_web_api import router as pedido_web_router
 from app.api.pedido_mayorista_api import router as pedido_mayorista_router
 from app.api.plan_unidades_local_api import router as plan_unidades_local_router
 from app.api.orden_trazo_api import router as orden_trazo_router
+from app.api.ejecucion_corte_api import router as ejecucion_corte_router
 from app.api.pedido_whatsapp_api import router as pedido_whatsapp_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
@@ -60,6 +61,11 @@ from app.core.errores import registrar_manejadores
 from app.domain.plan_talla_referencia import PlanTallaReferencia
 from app.domain.plan_unidades_local import PlanProduccionColeccionSnapshot
 from app.domain.orden_trazo import OrdenTrazo, OrdenTrazoTalla
+from app.domain.ejecucion_corte import (
+    AsignacionCortador,
+    CierreCorte,
+    RegistroCorte,
+)
 from app.api.plan_talla_api import router as plan_talla_router
 from app.core.seed_catalogos import sembrar_catalogos_base
 from app.domain.autenticacion import (
@@ -193,6 +199,7 @@ app.include_router(modificacion_preventa_router)
 app.include_router(pedido_consolidado_router)
 app.include_router(plan_unidades_local_router)
 app.include_router(orden_trazo_router)
+app.include_router(ejecucion_corte_router)
 registrar_manejadores(app)
 
 

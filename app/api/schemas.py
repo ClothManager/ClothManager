@@ -1,7 +1,7 @@
 import re
 
 from pydantic import BaseModel, Field, StrictInt, field_validator
-from typing import Literal
+from typing import Any, Literal
 from datetime import date, datetime
 from decimal import Decimal
 from pydantic import (
@@ -1438,3 +1438,84 @@ class OrdenTrazoCrear(BaseModel):
             return None
         valor = valor.strip()
         return valor or None
+
+
+class AsignacionCortadorEntrada(BaseModel):
+    cortador_id: int = Field(alias="cortadorId", gt=0)
+    cantidades_objetivo_por_talla: dict[str, Any] = Field(
+        alias="cantidadesObjetivoPorTalla"
+    )
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class CortadoresAsignar(BaseModel):
+    asignaciones: list[AsignacionCortadorEntrada] = Field(min_length=1, max_length=50)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @model_validator(mode="after")
+    def validar_cortadores_unicos(self):
+        ids = [asignacion.cortador_id for asignacion in self.asignaciones]
+        if len(ids) != len(set(ids)):
+            raise ValueError("No repitas cortadores en la misma solicitud")
+        return self
+
+
+class RegistroCorteCrear(BaseModel):
+    asignacion_id: int = Field(alias="asignacionId", gt=0)
+    cantidades_cortadas_por_talla: dict[str, Any] = Field(
+        alias="cantidadesCortadasPorTalla"
+    )
+    clave_idempotencia: str = Field(
+        alias="claveIdempotencia", min_length=8, max_length=100
+    )
+    observacion: str | None = Field(default=None, max_length=300)
+    finalizar_asignacion: bool = Field(default=False, alias="finalizarAsignacion")
+    autorizar_excedente: bool = Field(default=False, alias="autorizarExcedente")
+    motivo_excedente: str | None = Field(
+        default=None, alias="motivoExcedente", min_length=5, max_length=300
+    )
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("observacion", "motivo_excedente")
+    @classmethod
+    def limpiar_textos_corte(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
+
+    @model_validator(mode="after")
+    def validar_motivo_excedente(self):
+        if self.autorizar_excedente and not self.motivo_excedente:
+            raise ValueError("Indica el motivo para autorizar el excedente")
+        if self.motivo_excedente and not self.autorizar_excedente:
+            raise ValueError("Activa autorizarExcedente para registrar este motivo")
+        return self
+
+
+class CierreCorteCrear(BaseModel):
+    estado: Literal["COMPLETO", "PARCIAL", "CERRADO_CON_DIFERENCIA"]
+    motivo_diferencia: str | None = Field(
+        default=None, alias="motivoDiferencia", min_length=5, max_length=300
+    )
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("motivo_diferencia")
+    @classmethod
+    def limpiar_motivo_cierre(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
+
+    @model_validator(mode="after")
+    def validar_cierre_con_diferencia(self):
+        if self.estado == "CERRADO_CON_DIFERENCIA" and not self.motivo_diferencia:
+            raise ValueError("El cierre con diferencia requiere un motivo")
+        if self.estado != "CERRADO_CON_DIFERENCIA" and self.motivo_diferencia:
+            raise ValueError("El motivo solo se admite para cierre con diferencia")
+        return self
