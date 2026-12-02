@@ -1,4 +1,6 @@
 import re
+
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from typing import Literal
 from datetime import date, datetime
 from decimal import Decimal
@@ -1340,3 +1342,54 @@ class ModificacionPreventaRechazar(BaseModel):
     motivo: str = Field(min_length=5, max_length=500)
 
     model_config = ConfigDict(extra="forbid")
+class ProyeccionVentaLocalActualizar(BaseModel):
+    referencia_id: int = Field(alias="referenciaId", gt=0)
+    color_id: int = Field(alias="colorId", gt=0)
+    canal: Literal["WEB", "WHATSAPP"]
+    motivo: str = Field(min_length=5, max_length=300)
+    cantidades_por_talla: dict[str, StrictInt] = Field(
+        alias="cantidadesPorTalla",
+        default_factory=dict,
+    )
+    clave_idempotencia: str = Field(
+        alias="claveIdempotencia",
+        min_length=8,
+        max_length=100,
+    )
+
+    model_config = {
+        "extra": "forbid",
+        "populate_by_name": True,
+    }
+
+    @field_validator("cantidades_por_talla")
+    @classmethod
+    def validar_cantidades(cls, valores: dict[str, int]) -> dict[str, int]:
+        tallas_validas = {"S", "M", "L", "XL", "XXL"}
+        salida = {}
+
+        for talla, cantidad in valores.items():
+            codigo = talla.strip().upper()
+            if codigo not in tallas_validas:
+                raise ValueError("Solo se permiten las tallas S, M, L, XL y XXL")
+            if codigo in salida:
+                raise ValueError(f"La talla {codigo} está repetida")
+            if cantidad < 0:
+                raise ValueError("Las cantidades no pueden ser negativas")
+            salida[codigo] = cantidad
+
+        return salida
+
+
+class PlanUnidadesGenerar(BaseModel):
+    clave_idempotencia: str = Field(
+        alias="claveIdempotencia",
+        min_length=8,
+        max_length=100,
+    )
+    motivo: str = Field(min_length=5, max_length=300)
+
+    model_config = {
+        "extra": "forbid",
+        "populate_by_name": True,
+    }
