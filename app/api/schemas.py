@@ -1393,3 +1393,48 @@ class PlanUnidadesGenerar(BaseModel):
         "extra": "forbid",
         "populate_by_name": True,
     }
+
+
+class OrdenTrazoCrear(BaseModel):
+    coleccion_id: int = Field(alias="coleccionId", gt=0)
+    version_plan_id: int = Field(alias="versionPlanId", gt=0)
+    referencia_id: int = Field(alias="referenciaId", gt=0)
+    color_id: int = Field(alias="colorId", gt=0)
+    cantidades_por_talla: dict[str, StrictInt] = Field(
+        alias="cantidadesPorTalla",
+    )
+    observacion: str | None = Field(default=None, max_length=300)
+
+    model_config = {
+        "extra": "forbid",
+        "populate_by_name": True,
+    }
+
+    @field_validator("cantidades_por_talla")
+    @classmethod
+    def validar_distribucion_trazo(
+        cls,
+        cantidades: dict[str, int],
+    ) -> dict[str, int]:
+        tallas_permitidas = {"S", "M", "L", "XL", "XXL"}
+        resultado = {}
+        for talla, cantidad in cantidades.items():
+            codigo = talla.strip().upper()
+            if codigo not in tallas_permitidas:
+                raise ValueError("Solo se permiten las tallas S, M, L, XL y XXL")
+            if codigo in resultado:
+                raise ValueError(f"La talla {codigo} está repetida")
+            if cantidad < 0:
+                raise ValueError("Las cantidades no pueden ser negativas")
+            resultado[codigo] = cantidad
+        if not any(resultado.values()):
+            raise ValueError("La orden debe tener al menos una unidad")
+        return resultado
+
+    @field_validator("observacion")
+    @classmethod
+    def limpiar_observacion_trazo(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
