@@ -13,6 +13,7 @@ class AsignacionTallerRepository:
         "PROGRAMADA",
         "EN_TRANSITO",
         "RECIBIDA_PARCIAL",
+        "RECIBIDA",
         "DIFERENCIA",
     )
 

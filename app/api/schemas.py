@@ -1703,3 +1703,98 @@ class AsignacionTallerCancelar(BaseModel):
         if len(texto) < 5:
             raise ValueError("El motivo debe tener al menos cinco caracteres")
         return texto
+
+
+class EntregaTallerCrear(BaseModel):
+    fecha_entrega: datetime = Field(alias="fechaEntrega")
+    cantidades_entregadas_por_talla: dict[str, Any] = Field(alias="cantidadesEntregadasPorTalla")
+    observacion: str | None = Field(default=None, max_length=500)
+    clave_idempotencia: str = Field(alias="claveIdempotencia", min_length=8, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("observacion", "clave_idempotencia")
+    @classmethod
+    def limpiar_textos_entrega_taller(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        texto = valor.strip()
+        if not texto and valor == "":
+            return None
+        return texto
+
+    @model_validator(mode="after")
+    def validar_clave_entrega_taller(self):
+        if not self.clave_idempotencia or not self.clave_idempotencia.strip():
+            raise ValueError("La clave de idempotencia es obligatoria")
+        return self
+
+
+class RecepcionTallerCrear(BaseModel):
+    fecha_recepcion: datetime = Field(alias="fechaRecepcion")
+    cantidades_recibidas_por_talla: dict[str, Any] = Field(alias="cantidadesRecibidasPorTalla")
+    cantidades_observadas_por_talla: dict[str, Any] = Field(
+        default_factory=dict, alias="cantidadesObservadasPorTalla"
+    )
+    observaciones_por_talla: dict[str, str] = Field(
+        default_factory=dict, alias="observacionesPorTalla"
+    )
+    observacion: str | None = Field(default=None, max_length=500)
+    autorizar_excedente: bool = Field(default=False, alias="autorizarExcedente")
+    motivo_excedente: str | None = Field(default=None, alias="motivoExcedente", min_length=5, max_length=300)
+    clave_idempotencia: str = Field(alias="claveIdempotencia", min_length=8, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("observacion", "motivo_excedente", "clave_idempotencia")
+    @classmethod
+    def limpiar_textos_recepcion_taller(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        texto = valor.strip()
+        return texto or None
+
+    @model_validator(mode="after")
+    def validar_excedente_recepcion_taller(self):
+        if not self.clave_idempotencia:
+            raise ValueError("La clave de idempotencia es obligatoria")
+        if self.autorizar_excedente and not self.motivo_excedente:
+            raise ValueError("Autorizar un excedente requiere un motivo")
+        if self.motivo_excedente and not self.autorizar_excedente:
+            raise ValueError("Activa autorizarExcedente para registrar el motivo")
+        return self
+
+
+class RecepcionTallerCorregir(RecepcionTallerCrear):
+    motivo: str = Field(min_length=5, max_length=300)
+
+    @field_validator("motivo")
+    @classmethod
+    def limpiar_motivo_correccion_recepcion(cls, valor: str) -> str:
+        texto = valor.strip()
+        if len(texto) < 5:
+            raise ValueError("El motivo de corrección debe tener al menos cinco caracteres")
+        return texto
+
+
+class RecepcionTallerCerrar(BaseModel):
+    estado_cierre: Literal["COMPLETA", "CON_DIFERENCIA"] = Field(alias="estadoCierre")
+    motivo: str | None = Field(default=None, min_length=5, max_length=300)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("motivo")
+    @classmethod
+    def limpiar_motivo_cierre_recepcion(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        texto = valor.strip()
+        return texto or None
+
+    @model_validator(mode="after")
+    def validar_motivo_cierre_recepcion(self):
+        if self.estado_cierre == "CON_DIFERENCIA" and not self.motivo:
+            raise ValueError("El cierre con diferencia requiere un motivo")
+        if self.estado_cierre == "COMPLETA" and self.motivo:
+            raise ValueError("El motivo se reserva para cierres con diferencia")
+        return self
