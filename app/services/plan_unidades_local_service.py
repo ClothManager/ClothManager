@@ -600,6 +600,7 @@ class PlanUnidadesLocalService:
             ),
             "data": {
                 "coleccionId": plan.coleccion_id,
+                "versionPlanId": plan.id,
                 "versionPlan": plan.numero_version,
                 "versionAnteriorId": plan.version_anterior_id,
                 "versionConsolidadoMayorista": (
