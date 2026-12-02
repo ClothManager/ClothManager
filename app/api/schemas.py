@@ -1902,3 +1902,97 @@ class RevisionPrendaCorregir(BaseModel):
     @classmethod
     def limpiar_textos_correccion_revision(cls, valor: str) -> str:
         return valor.strip()
+
+
+class EmpaquePaquete(BaseModel):
+    codigo: str = Field(min_length=1, max_length=50)
+    tipo_empaque: str | None = Field(default=None, alias="tipoEmpaque", max_length=40)
+    cantidades_por_talla: dict[str, StrictInt] = Field(alias="cantidadesPorTalla")
+    etiqueta: str | None = Field(default=None, max_length=200)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("codigo", "tipo_empaque", "etiqueta")
+    @classmethod
+    def limpiar_textos_paquete_empaque(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        return valor.strip() or None
+
+
+class EmpaqueSesionCrear(BaseModel):
+    caso_revision_id: int = Field(alias="casoRevisionId", ge=1)
+    cantidades_empacadas_por_talla: dict[str, StrictInt] = Field(alias="cantidadesEmpacadasPorTalla")
+    paquetes: list[EmpaquePaquete] = Field(default_factory=list, max_length=50)
+    observacion: str | None = Field(default=None, max_length=300)
+    clave_idempotencia: str = Field(alias="claveIdempotencia", min_length=8, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("observacion", "clave_idempotencia")
+    @classmethod
+    def limpiar_textos_sesion_empaque(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        return valor.strip() or None
+
+    @model_validator(mode="after")
+    def validar_sesion_empaque(self):
+        if not self.clave_idempotencia:
+            raise ValueError("claveIdempotencia es obligatoria")
+        if not any(self.cantidades_empacadas_por_talla.values()):
+            raise ValueError("La sesión debe empacar al menos una unidad")
+        return self
+
+
+class EmpaqueCerrar(BaseModel):
+    estado_cierre: Literal["COMPLETO", "PARCIAL"] = Field(alias="estadoCierre")
+    motivo: str | None = Field(default=None, min_length=5, max_length=300)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("motivo")
+    @classmethod
+    def limpiar_motivo_cierre_empaque(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        return valor.strip() or None
+
+    @model_validator(mode="after")
+    def validar_motivo_cierre_empaque(self):
+        if self.estado_cierre == "PARCIAL" and not self.motivo:
+            raise ValueError("El cierre parcial requiere un motivo")
+        if self.estado_cierre == "COMPLETO" and self.motivo:
+            raise ValueError("El motivo solo aplica para el cierre parcial")
+        return self
+
+
+class EmpaqueCorregir(BaseModel):
+    anular: bool = False
+    cantidades_empacadas_por_talla: dict[str, StrictInt] | None = Field(default=None, alias="cantidadesEmpacadasPorTalla")
+    paquetes: list[EmpaquePaquete] = Field(default_factory=list, max_length=50)
+    observacion: str | None = Field(default=None, max_length=300)
+    motivo: str = Field(min_length=5, max_length=300)
+    clave_idempotencia: str = Field(alias="claveIdempotencia", min_length=8, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("observacion", "motivo", "clave_idempotencia")
+    @classmethod
+    def limpiar_textos_correccion_empaque(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        return valor.strip() or None
+
+    @model_validator(mode="after")
+    def validar_correccion_empaque(self):
+        if not self.clave_idempotencia or not self.motivo:
+            raise ValueError("motivo y claveIdempotencia son obligatorios")
+        if self.anular and (self.cantidades_empacadas_por_talla is not None or self.paquetes):
+            raise ValueError("Para anular no se envían cantidades ni paquetes")
+        if not self.anular:
+            if self.cantidades_empacadas_por_talla is None:
+                raise ValueError("cantidadesEmpacadasPorTalla es obligatorio al corregir")
+            if not any(self.cantidades_empacadas_por_talla.values()):
+                raise ValueError("La corrección debe conservar al menos una unidad; use anular para retirar la sesión")
+        return self

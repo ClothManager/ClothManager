@@ -18,6 +18,7 @@ from app.api.fusionado_api import router as fusionado_router
 from app.api.asignacion_taller_api import router as asignacion_taller_router
 from app.api.recepcion_taller_api import router as recepcion_taller_router
 from app.api.revision_prenda_api import router as revision_prenda_router
+from app.api.empaque_api import router as empaque_router
 from app.api.pedido_whatsapp_api import router as pedido_whatsapp_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
@@ -93,6 +94,12 @@ from app.domain.revision_prenda import (
     CasoRevisionDetalleTalla,
     CasoRevisionPrenda,
     EventoRevisionPrenda,
+)
+from app.domain.empaque import (
+    HistorialEmpaque,
+    LoteEmpaque,
+    PaqueteProduccion,
+    SesionEmpaque,
 )
 from app.api.plan_talla_api import router as plan_talla_router
 from app.core.seed_catalogos import sembrar_catalogos_base
@@ -270,6 +277,7 @@ app.include_router(fusionado_router)
 app.include_router(asignacion_taller_router)
 app.include_router(recepcion_taller_router)
 app.include_router(revision_prenda_router)
+app.include_router(empaque_router)
 registrar_manejadores(app)
 
 
