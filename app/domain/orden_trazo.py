@@ -29,6 +29,12 @@ class OrdenTrazo(Base):
             "color_id",
             name="uq_orden_trazo_plan_variante",
         ),
+        CheckConstraint(
+            "estado IN ('PENDIENTE_TRAZO', 'TRAZO_ASIGNADO', 'EN_CORTE', "
+            "'CORTE_COMPLETADO', 'CORTE_COMPLETO', 'CORTE_PARCIAL', "
+            "'CORTE_CERRADO_DIFERENCIA', 'CANCELADA')",
+            name="ck_orden_trazo_estado",
+        ),
         CheckConstraint("cantidad_total > 0", name="ck_orden_trazo_total"),
     )
 

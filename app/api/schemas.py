@@ -1519,3 +1519,38 @@ class CierreCorteCrear(BaseModel):
         if self.estado != "CERRADO_CON_DIFERENCIA" and self.motivo_diferencia:
             raise ValueError("El motivo solo se admite para cierre con diferencia")
         return self
+
+
+class OrdenTrazoComplementariaCrear(BaseModel):
+    orden_origen_id: str | None = Field(default=None, alias="ordenOrigenId")
+    cantidades_por_talla: dict[str, Any] = Field(alias="cantidadesPorTalla")
+    motivo: str | None = Field(default=None, min_length=5, max_length=300)
+    clave_idempotencia: str = Field(
+        alias="claveIdempotencia", min_length=8, max_length=100
+    )
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("orden_origen_id", "motivo", "clave_idempotencia")
+    @classmethod
+    def limpiar_datos_complementaria(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("El dato no puede estar vacío")
+        return valor
+
+
+class OrdenTrazoComplementariaCancelar(BaseModel):
+    motivo: str = Field(min_length=5, max_length=300)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("motivo")
+    @classmethod
+    def limpiar_motivo_cancelacion(cls, valor: str) -> str:
+        valor = valor.strip()
+        if len(valor) < 5:
+            raise ValueError("El motivo debe tener al menos cinco caracteres")
+        return valor
