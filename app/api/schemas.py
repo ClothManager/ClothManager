@@ -1798,3 +1798,107 @@ class RecepcionTallerCerrar(BaseModel):
         if self.estado_cierre == "COMPLETA" and self.motivo:
             raise ValueError("El motivo se reserva para cierres con diferencia")
         return self
+
+
+class RevisionPrendaEnviar(BaseModel):
+    tipo_origen: Literal["TALLER", "PRODUCCION"] = Field(alias="tipoOrigen")
+    lote_origen_id: str = Field(
+        alias="loteOrigenId",
+        min_length=1,
+        max_length=80,
+        description="Id de asignación de taller si tipoOrigen=TALLER; id del lote fusionado si es PRODUCCION.",
+    )
+    recepcion_origen_id: int | None = Field(
+        default=None,
+        alias="recepcionOrigenId",
+        ge=1,
+        description="Id de la recepción física de taller; obligatorio para origen TALLER.",
+    )
+    motivo_codigo: str = Field(alias="motivoCodigo", min_length=2, max_length=40)
+    descripcion: str = Field(min_length=5, max_length=500)
+    cantidades_por_talla: dict[str, StrictInt] = Field(alias="cantidadesPorTalla")
+    evidencia: str | None = Field(default=None, max_length=1000)
+    clave_idempotencia: str = Field(alias="claveIdempotencia", min_length=8, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("lote_origen_id", "motivo_codigo", "descripcion", "evidencia", "clave_idempotencia")
+    @classmethod
+    def limpiar_textos_revision(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        texto = valor.strip()
+        return texto or None
+
+    @model_validator(mode="after")
+    def validar_origen_revision(self):
+        if not self.lote_origen_id:
+            raise ValueError("loteOrigenId es obligatorio")
+        if not self.clave_idempotencia:
+            raise ValueError("claveIdempotencia es obligatoria")
+        if self.tipo_origen == "PRODUCCION" and self.recepcion_origen_id is not None:
+            raise ValueError("recepcionOrigenId solo aplica para origen TALLER")
+        if self.tipo_origen == "TALLER" and self.recepcion_origen_id is None:
+            raise ValueError("recepcionOrigenId es obligatorio para asociar la novedad a su recepción")
+        if not any(self.cantidades_por_talla.values()):
+            raise ValueError("Debe enviarse al menos una unidad para revisión")
+        return self
+
+
+class RevisionPrendaAccion(BaseModel):
+    accion: Literal[
+        "ASIGNAR_ARREGLO",
+        "REGISTRAR_ARREGLO",
+        "VERIFICAR_ARREGLO",
+        "DECLARAR_DANADAS",
+    ]
+    cantidades_por_talla: dict[str, StrictInt] = Field(alias="cantidadesPorTalla")
+    estado_origen: Literal["EN_REVISION", "EN_ARREGLO", "PENDIENTE_VERIFICACION"] | None = Field(
+        default=None, alias="estadoOrigen"
+    )
+    resultado: Literal["REPARADA_LIBERADA", "CONTINUA_EN_REVISION"] | None = None
+    responsable_id: int | None = Field(default=None, alias="responsableId", ge=1)
+    motivo: str = Field(min_length=5, max_length=500)
+    evidencia: str | None = Field(default=None, max_length=1000)
+    clave_idempotencia: str = Field(alias="claveIdempotencia", min_length=8, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("motivo", "evidencia", "clave_idempotencia")
+    @classmethod
+    def limpiar_textos_accion_revision(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        texto = valor.strip()
+        return texto or None
+
+    @model_validator(mode="after")
+    def validar_campos_accion_revision(self):
+        if not self.clave_idempotencia:
+            raise ValueError("claveIdempotencia es obligatoria")
+        if not any(self.cantidades_por_talla.values()):
+            raise ValueError("La acción debe afectar al menos una unidad")
+        if self.accion == "VERIFICAR_ARREGLO" and self.resultado is None:
+            raise ValueError("La verificación requiere resultado")
+        if self.accion != "VERIFICAR_ARREGLO" and self.resultado is not None:
+            raise ValueError("resultado solo aplica al verificar un arreglo")
+        if self.accion == "DECLARAR_DANADAS" and self.estado_origen is None:
+            raise ValueError("estadoOrigen es obligatorio para declarar prendas dañadas")
+        if self.accion != "DECLARAR_DANADAS" and self.estado_origen is not None:
+            raise ValueError("estadoOrigen solo aplica al declarar prendas dañadas")
+        if self.accion in {"ASIGNAR_ARREGLO", "REGISTRAR_ARREGLO"} and self.responsable_id is None:
+            raise ValueError("La acción requiere responsableId")
+        return self
+
+
+class RevisionPrendaCorregir(BaseModel):
+    evento_id: int = Field(alias="eventoId", ge=1)
+    motivo: str = Field(min_length=5, max_length=500)
+    clave_idempotencia: str = Field(alias="claveIdempotencia", min_length=8, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("motivo", "clave_idempotencia")
+    @classmethod
+    def limpiar_textos_correccion_revision(cls, valor: str) -> str:
+        return valor.strip()

@@ -17,6 +17,7 @@ from app.api.orden_trazo_complementaria_api import (
 from app.api.fusionado_api import router as fusionado_router
 from app.api.asignacion_taller_api import router as asignacion_taller_router
 from app.api.recepcion_taller_api import router as recepcion_taller_router
+from app.api.revision_prenda_api import router as revision_prenda_router
 from app.api.pedido_whatsapp_api import router as pedido_whatsapp_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
@@ -88,6 +89,11 @@ from app.domain.recepcion_taller import (
     HistorialRecepcionTaller,
     RecepcionTaller,
 )
+from app.domain.revision_prenda import (
+    CasoRevisionDetalleTalla,
+    CasoRevisionPrenda,
+    EventoRevisionPrenda,
+)
 from app.api.plan_talla_api import router as plan_talla_router
 from app.core.seed_catalogos import sembrar_catalogos_base
 from app.domain.autenticacion import (
@@ -137,6 +143,41 @@ def crear_tablas():
     Base.metadata.create_all(bind=engine)
     migrar_estados_cierre_orden_trazo()
     migrar_esquema_lotes_fusionado()
+    columnas_revision_prenda = {
+        columna["name"]
+        for columna in inspect(engine).get_columns("casos_revision_prenda")
+    }
+    with engine.begin() as conexion:
+        if "referencia_snapshot" not in columnas_revision_prenda:
+            conexion.execute(text(
+                "ALTER TABLE casos_revision_prenda "
+                "ADD COLUMN referencia_snapshot JSON NOT NULL DEFAULT '{}'"
+            ))
+        if "color_snapshot" not in columnas_revision_prenda:
+            conexion.execute(text(
+                "ALTER TABLE casos_revision_prenda "
+                "ADD COLUMN color_snapshot JSON NOT NULL DEFAULT '{}'"
+            ))
+        conexion.execute(text(
+            "UPDATE casos_revision_prenda "
+            "SET referencia_snapshot = json_object("
+            "'id', referencia_id, "
+            "'codigo', (SELECT codigo FROM referencias "
+            "WHERE referencias.id = casos_revision_prenda.referencia_id), "
+            "'nombre', (SELECT nombre_referencia FROM referencias "
+            "WHERE referencias.id = casos_revision_prenda.referencia_id)) "
+            "WHERE referencia_snapshot = '{}'"
+        ))
+        conexion.execute(text(
+            "UPDATE casos_revision_prenda "
+            "SET color_snapshot = json_object("
+            "'id', color_id, "
+            "'codigo', (SELECT codigo FROM colores "
+            "WHERE colores.id = casos_revision_prenda.color_id), "
+            "'nombre', (SELECT nombre FROM colores "
+            "WHERE colores.id = casos_revision_prenda.color_id)) "
+            "WHERE color_snapshot = '{}'"
+        ))
     columnas_solicitudes = {
         columna["name"]
         for columna in inspect(engine).get_columns("solicitudes_modificacion_preventa")
@@ -228,6 +269,7 @@ app.include_router(orden_trazo_complementaria_router)
 app.include_router(fusionado_router)
 app.include_router(asignacion_taller_router)
 app.include_router(recepcion_taller_router)
+app.include_router(revision_prenda_router)
 registrar_manejadores(app)
 
 
