@@ -668,11 +668,12 @@ class InsumoCrear(BaseModel):
     nombre: str = Field(min_length=1, max_length=100)
     tipo_insumo_id: int = Field(gt=0, alias="tipoInsumoId")
     unidad_medida_id: int = Field(gt=0, alias="unidadMedidaId")
+
+    # Se valida la precisión mediante field_validator para evitar
+    # el error de restricciones max_digits/decimal_places en Decimal | None.
     costo_referencia: Decimal | None = Field(
         default=None,
         ge=Decimal("0"),
-        max_digits=12,
-        decimal_places=2,
         alias="costoReferencia",
     )
 
@@ -695,6 +696,33 @@ class InsumoCrear(BaseModel):
         valor = valor.strip()
         if not valor:
             raise ValueError("El nombre no puede estar vacío")
+        return valor
+
+    @field_validator("costo_referencia")
+    @classmethod
+    def validar_costo_referencia(
+        cls,
+        valor: Decimal | None,
+    ) -> Decimal | None:
+        if valor is None:
+            return None
+
+        if not valor.is_finite():
+            raise ValueError("El costo debe ser un número válido")
+
+        # Máximo 12 dígitos en total y máximo 2 posiciones decimales.
+        digitos = len(valor.as_tuple().digits)
+        decimales = max(0, -valor.as_tuple().exponent)
+
+        if digitos > 12:
+            raise ValueError("El costo no puede superar 12 dígitos")
+
+        if decimales > 2:
+            raise ValueError("El costo admite máximo dos decimales")
+
+        if valor < Decimal("0"):
+            raise ValueError("El costo no puede ser negativo")
+
         return valor
 
 

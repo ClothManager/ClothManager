@@ -1,3 +1,4 @@
+
 import json
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -30,9 +31,6 @@ class ColeccionService:
         )
 
     def _validar_permiso(self, usuario_id: int, accion: str) -> None:
-        if self.repositorio.es_administrador(usuario_id):
-            return
-
         validar_permiso(
             db=self.repositorio.db,
             usuario_id=usuario_id,

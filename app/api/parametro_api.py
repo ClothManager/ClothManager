@@ -1,3 +1,4 @@
+
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -8,8 +9,10 @@ from app.api.schemas import (
     ColorCrear,
     ColorEstadoActualizar,
 )
-from app.api.usuario_api import verificar_administrador
+from app.core.auth_dependencies import obtener_usuario_actual
 from app.core.database import get_db
+from app.core.permisos import validar_permiso
+from app.domain.usuario import Usuario
 from app.repositories.parametro_repository import ParametroRepository
 from app.services.parametro_service import ParametroService
 
@@ -32,6 +35,29 @@ def _error_parametro(
             "message": message,
             "detalle": [],
         },
+    )
+
+
+def _autorizar_parametro(
+    db: Session,
+    usuario_id: int,
+    recurso: str,
+    accion: str,
+) -> None:
+    """
+    Valida los permisos granulares para la administración
+    de parámetros del sistema.
+
+    El SUPERADMINISTRADOR conserva el acceso global
+    mediante validar_permiso().
+    """
+
+    validar_permiso(
+        db=db,
+        usuario_id=usuario_id,
+        modulo="MOD-10",
+        recurso=recurso,
+        accion=accion,
     )
 
 
@@ -62,11 +88,32 @@ def listar_parametros(
     activo: bool | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
-    responsable_id: int = Depends(verificar_administrador),
+    usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(get_db),
 ):
-    servicio = ParametroService(ParametroRepository(db))
     tipo_normalizado = tipo.strip().upper()
+
+    if tipo_normalizado not in ("TALLA", "COLOR"):
+        raise _error_parametro(
+            "PARAMETER_NOT_FOUND",
+            f"El catálogo '{tipo}' no está disponible.",
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    recurso = (
+        "TALLAS"
+        if tipo_normalizado == "TALLA"
+        else "COLORES"
+    )
+
+    _autorizar_parametro(
+        db=db,
+        usuario_id=usuario.id,
+        recurso=recurso,
+        accion="CONSULTAR",
+    )
+
+    servicio = ParametroService(ParametroRepository(db))
 
     if tipo_normalizado == "TALLA":
         registros, total = servicio.listar_tallas(
@@ -75,23 +122,24 @@ def listar_parametros(
             page=page,
             page_size=page_size,
         )
-        data = [_representar_talla(talla) for talla in registros]
 
-    elif tipo_normalizado == "COLOR":
+        data = [
+            _representar_talla(talla)
+            for talla in registros
+        ]
+
+    else:
         registros, total = servicio.listar_colores(
             buscar=buscar,
             activo=activo,
             page=page,
             page_size=page_size,
         )
-        data = [_representar_color(color) for color in registros]
 
-    else:
-        raise _error_parametro(
-            "PARAMETER_NOT_FOUND",
-            f"El catálogo '{tipo}' no está disponible.",
-            status.HTTP_404_NOT_FOUND,
-        )
+        data = [
+            _representar_color(color)
+            for color in registros
+        ]
 
     return {
         "success": True,
@@ -110,26 +158,40 @@ def listar_parametros(
 def consultar_parametro(
     tipo: str,
     registro_id: int,
-    responsable_id: int = Depends(verificar_administrador),
+    usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(get_db),
 ):
-    servicio = ParametroService(ParametroRepository(db))
     tipo_normalizado = tipo.strip().upper()
 
-    if tipo_normalizado == "TALLA":
-        registro = servicio.consultar_talla(registro_id)
-        data = _representar_talla(registro)
-
-    elif tipo_normalizado == "COLOR":
-        registro = servicio.consultar_color(registro_id)
-        data = _representar_color(registro)
-
-    else:
+    if tipo_normalizado not in ("TALLA", "COLOR"):
         raise _error_parametro(
             "PARAMETER_NOT_FOUND",
             f"El catálogo '{tipo}' no está disponible.",
             status.HTTP_404_NOT_FOUND,
         )
+
+    recurso = (
+        "TALLAS"
+        if tipo_normalizado == "TALLA"
+        else "COLORES"
+    )
+
+    _autorizar_parametro(
+        db=db,
+        usuario_id=usuario.id,
+        recurso=recurso,
+        accion="CONSULTAR",
+    )
+
+    servicio = ParametroService(ParametroRepository(db))
+
+    if tipo_normalizado == "TALLA":
+        registro = servicio.consultar_talla(registro_id)
+        data = _representar_talla(registro)
+
+    else:
+        registro = servicio.consultar_color(registro_id)
+        data = _representar_color(registro)
 
     return {
         "success": True,
@@ -146,7 +208,7 @@ def consultar_parametro(
 def crear_parametro(
     tipo: str,
     datos: ColorCrear,
-    responsable_id: int = Depends(verificar_administrador),
+    usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(get_db),
 ):
     tipo_normalizado = tipo.strip().upper()
@@ -165,10 +227,18 @@ def crear_parametro(
             status.HTTP_404_NOT_FOUND,
         )
 
+    _autorizar_parametro(
+        db=db,
+        usuario_id=usuario.id,
+        recurso="COLORES",
+        accion="CREAR",
+    )
+
     servicio = ParametroService(ParametroRepository(db))
+
     color, trace_id = servicio.crear_color(
         datos=datos.model_dump(),
-        responsable_id=responsable_id,
+        responsable_id=usuario.id,
     )
 
     return {
@@ -184,7 +254,7 @@ def actualizar_parametro(
     tipo: str,
     registro_id: int,
     datos: ColorActualizar,
-    responsable_id: int = Depends(verificar_administrador),
+    usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(get_db),
 ):
     tipo_normalizado = tipo.strip().upper()
@@ -203,11 +273,19 @@ def actualizar_parametro(
             status.HTTP_404_NOT_FOUND,
         )
 
+    _autorizar_parametro(
+        db=db,
+        usuario_id=usuario.id,
+        recurso="COLORES",
+        accion="MODIFICAR",
+    )
+
     servicio = ParametroService(ParametroRepository(db))
+
     color, trace_id = servicio.actualizar_color(
         color_id=registro_id,
         datos=datos.model_dump(),
-        responsable_id=responsable_id,
+        responsable_id=usuario.id,
     )
 
     return {
@@ -223,7 +301,7 @@ def cambiar_estado_parametro(
     tipo: str,
     registro_id: int,
     datos: ColorEstadoActualizar,
-    responsable_id: int = Depends(verificar_administrador),
+    usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(get_db),
 ):
     tipo_normalizado = tipo.strip().upper()
@@ -242,18 +320,36 @@ def cambiar_estado_parametro(
             status.HTTP_404_NOT_FOUND,
         )
 
+    accion_permiso = (
+        "ACTIVAR"
+        if datos.activo
+        else "INACTIVAR"
+    )
+
+    _autorizar_parametro(
+        db=db,
+        usuario_id=usuario.id,
+        recurso="COLORES",
+        accion=accion_permiso,
+    )
+
     servicio = ParametroService(ParametroRepository(db))
+
     color, trace_id = servicio.cambiar_estado_color(
         color_id=registro_id,
         datos=datos.model_dump(),
-        responsable_id=responsable_id,
+        responsable_id=usuario.id,
     )
 
-    accion = "activado" if datos.activo else "inactivado"
+    accion_mensaje = (
+        "activado"
+        if datos.activo
+        else "inactivado"
+    )
 
     return {
         "success": True,
-        "message": f"Color {accion} correctamente",
+        "message": f"Color {accion_mensaje} correctamente",
         "data": _representar_color(color),
         "trace_id": trace_id,
     }

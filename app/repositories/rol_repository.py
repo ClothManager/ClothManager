@@ -1,6 +1,4 @@
-from sqlalchemy.orm import Session
-from app.domain.usuario import Auditoria, Permiso, Rol, RolPermiso
-from app.domain.usuario import Permiso, Rol, RolPermiso
+
 from sqlalchemy.orm import Session
 
 from app.domain.usuario import (
@@ -12,20 +10,14 @@ from app.domain.usuario import (
 
 
 class RolRepository:
+
     def __init__(self, db: Session):
         self.db = db
 
     def listar(self) -> list[Rol]:
-        return self.db.query(Rol).order_by(Rol.codigo).all()
-
-    def listar_permisos(self, rol_id: int) -> list[Permiso]:
         return (
-            self.db.query(Permiso)
-            .join(RolPermiso, RolPermiso.permiso_id == Permiso.id)
-            .filter(
-                RolPermiso.rol_id == rol_id,
-                Permiso.activo.is_(True),
-            )
+            self.db.query(Rol)
+            .order_by(Rol.codigo)
             .all()
         )
 
@@ -36,52 +28,21 @@ class RolRepository:
             .first()
         )
 
-    def agregar(self, rol: Rol) -> Rol:
-        self.db.add(rol)
-        self.db.flush()
-        return rol
-
-    def registrar_auditoria(
-        self,
-        responsable_id: int,
-        accion: str,
-        despues: str,
-    ) -> None:
-        self.db.add(
-            Auditoria(
-                responsable_id=responsable_id,
-                accion=accion,
-                despues=despues,
-            )
-        )
-        self.db.flush()
-
-    def guardar_cambios(self) -> None:
-        self.db.commit()
-
-    def deshacer_cambios(self) -> None:
-        self.db.rollback()
-class RolRepository:
-    def __init__(self, db: Session):
-        self.db = db
-
-    def listar(self) -> list[Rol]:
-        return self.db.query(Rol).order_by(Rol.codigo).all()
-
-    def obtener_por_codigo(self, codigo: str) -> Rol | None:
-        return (
-            self.db.query(Rol)
-            .filter(Rol.codigo == codigo)
-            .first()
-        )
-
     def listar_permisos(self, rol_id: int) -> list[Permiso]:
         return (
             self.db.query(Permiso)
-            .join(RolPermiso, RolPermiso.permiso_id == Permiso.id)
+            .join(
+                RolPermiso,
+                RolPermiso.permiso_id == Permiso.id,
+            )
             .filter(
                 RolPermiso.rol_id == rol_id,
                 Permiso.activo.is_(True),
+            )
+            .order_by(
+                Permiso.modulo,
+                Permiso.recurso,
+                Permiso.accion,
             )
             .all()
         )
@@ -116,7 +77,7 @@ class RolRepository:
         (
             self.db.query(RolPermiso)
             .filter(RolPermiso.rol_id == rol_id)
-            .delete()
+            .delete(synchronize_session=False)
         )
         self.db.flush()
 

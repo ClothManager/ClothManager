@@ -25,9 +25,9 @@ def verificar_administrador(
     db: Session = Depends(get_db),
 ) -> int:
     """
-    Verifica que el usuario autenticado tenga un rol administrativo activo.
+    Verifica que el usuario tenga un rol administrativo activo.
 
-    Se reconocen los roles:
+    Roles permitidos:
     - SUPERADMINISTRADOR
     - ADMINISTRADOR
     """
@@ -57,20 +57,65 @@ def verificar_administrador(
     return usuario.id
 
 
+def verificar_gestor_usuarios(
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+) -> int:
+    """
+    Autoriza la gestión de usuarios.
+
+    Roles permitidos:
+    - SUPERADMINISTRADOR
+    - ADMINISTRADOR
+    - GESTOR_USUARIOS
+
+    No concede permisos para administrar la matriz de seguridad.
+    """
+
+    roles_permitidos = (
+        "SUPERADMINISTRADOR",
+        "ADMINISTRADOR",
+        "GESTOR_USUARIOS",
+    )
+
+    tiene_permiso = (
+        db.query(UsuarioRol)
+        .join(Rol, UsuarioRol.rol_id == Rol.id)
+        .filter(
+            UsuarioRol.usuario_id == usuario.id,
+            Rol.codigo.in_(roles_permitidos),
+            Rol.activo.is_(True),
+        )
+        .first()
+    )
+
+    if tiene_permiso is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "codigo": "FORBIDDEN",
+                "mensaje": (
+                    "No tienes permisos para administrar usuarios."
+                ),
+            },
+        )
+
+    return usuario.id
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def crear_usuario(
     datos: UsuarioCrear,
-    responsable_id: int = Depends(verificar_administrador),
+    responsable_id: int = Depends(verificar_gestor_usuarios),
     db: Session = Depends(get_db),
 ):
-    servicio = UsuarioService(UsuarioRepository(db))
+    repositorio = UsuarioRepository(db)
+    servicio = UsuarioService(repositorio)
 
     usuario = servicio.crear_usuario(
         datos.model_dump(),
         responsable_id,
     )
-
-    repositorio = UsuarioRepository(db)
 
     return {
         "mensaje": "Usuario creado correctamente",
@@ -95,7 +140,7 @@ def listar_usuarios(
     area: str | None = None,
     estado: str | None = None,
     rol: str | None = None,
-    responsable_id: int = Depends(verificar_administrador),
+    responsable_id: int = Depends(verificar_gestor_usuarios),
     db: Session = Depends(get_db),
 ):
     repositorio = UsuarioRepository(db)
@@ -131,7 +176,7 @@ def listar_usuarios(
 @router.get("/{usuario_id}")
 def consultar_usuario(
     usuario_id: int,
-    responsable_id: int = Depends(verificar_administrador),
+    responsable_id: int = Depends(verificar_gestor_usuarios),
     db: Session = Depends(get_db),
 ):
     repositorio = UsuarioRepository(db)
@@ -160,7 +205,7 @@ def consultar_usuario(
 def actualizar_usuario(
     usuario_id: int,
     datos: UsuarioActualizar,
-    responsable_id: int = Depends(verificar_administrador),
+    responsable_id: int = Depends(verificar_gestor_usuarios),
     db: Session = Depends(get_db),
 ):
     repositorio = UsuarioRepository(db)
@@ -195,7 +240,7 @@ def actualizar_usuario(
 @router.post("/{usuario_id}/inactivacion")
 def inactivar_usuario(
     usuario_id: int,
-    responsable_id: int = Depends(verificar_administrador),
+    responsable_id: int = Depends(verificar_gestor_usuarios),
     db: Session = Depends(get_db),
 ):
     repositorio = UsuarioRepository(db)
@@ -226,7 +271,7 @@ def inactivar_usuario(
 def actualizar_roles(
     usuario_id: int,
     datos: RolesActualizar,
-    responsable_id: int = Depends(verificar_administrador),
+    responsable_id: int = Depends(verificar_gestor_usuarios),
     db: Session = Depends(get_db),
 ):
     repositorio = UsuarioRepository(db)
