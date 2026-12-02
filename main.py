@@ -15,6 +15,7 @@ from app.api.orden_trazo_complementaria_api import (
     router as orden_trazo_complementaria_router,
 )
 from app.api.fusionado_api import router as fusionado_router
+from app.api.asignacion_taller_api import router as asignacion_taller_router
 from app.api.pedido_whatsapp_api import router as pedido_whatsapp_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
@@ -79,6 +80,7 @@ from app.domain.orden_trazo_complementaria import (
     OrdenTrazoComplementaria,
 )
 from app.domain.fusionado import HistorialFusionado, LoteFusionado, RegistroFusionado
+from app.domain.asignacion_taller import AsignacionTaller, HistorialAsignacionTaller
 from app.api.plan_talla_api import router as plan_talla_router
 from app.core.seed_catalogos import sembrar_catalogos_base
 from app.domain.autenticacion import (
@@ -217,6 +219,7 @@ app.include_router(orden_trazo_router)
 app.include_router(ejecucion_corte_router)
 app.include_router(orden_trazo_complementaria_router)
 app.include_router(fusionado_router)
+app.include_router(asignacion_taller_router)
 registrar_manejadores(app)
 
 

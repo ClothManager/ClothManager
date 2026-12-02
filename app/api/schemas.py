@@ -1614,3 +1614,92 @@ class FusionadoCerrar(BaseModel):
             return None
         valor = valor.strip()
         return valor or None
+
+
+class AsignacionTallerCrear(BaseModel):
+    orden_id: str | None = Field(default=None, alias="ordenId", max_length=40)
+    etapa: str = Field(min_length=3, max_length=30)
+    taller_id: int = Field(alias="tallerId", gt=0)
+    cantidades_por_talla: dict[str, Any] = Field(alias="cantidadesPorTalla")
+    fecha_entrega_planeada: date = Field(alias="fechaEntregaPlaneada")
+    fecha_retorno_comprometida: date = Field(alias="fechaRetornoComprometida")
+    observacion: str | None = Field(default=None, max_length=500)
+    clave_idempotencia: str = Field(alias="claveIdempotencia", min_length=8, max_length=100)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("orden_id", "observacion")
+    @classmethod
+    def limpiar_texto_opcional_asignacion(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        texto = valor.strip()
+        return texto or None
+
+    @field_validator("etapa", "clave_idempotencia")
+    @classmethod
+    def limpiar_texto_requerido_asignacion(cls, valor: str) -> str:
+        texto = valor.strip()
+        if not texto:
+            raise ValueError("Este campo es obligatorio")
+        return texto
+
+
+class AsignacionTallerReprogramar(BaseModel):
+    etapa: str | None = Field(default=None, min_length=3, max_length=30)
+    taller_id: int | None = Field(default=None, alias="tallerId", gt=0)
+    cantidades_por_talla: dict[str, Any] | None = Field(
+        default=None, alias="cantidadesPorTalla"
+    )
+    fecha_entrega_planeada: date | None = Field(
+        default=None, alias="fechaEntregaPlaneada"
+    )
+    fecha_retorno_comprometida: date | None = Field(
+        default=None, alias="fechaRetornoComprometida"
+    )
+    observacion: str | None = Field(default=None, max_length=500)
+    motivo: str = Field(min_length=5, max_length=300)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("etapa", "observacion", "motivo")
+    @classmethod
+    def limpiar_texto_reprogramacion(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        texto = valor.strip()
+        if not texto and valor == "":
+            return None
+        return texto
+
+    @model_validator(mode="after")
+    def validar_cambio_reprogramacion(self):
+        if not any(
+            valor is not None
+            for valor in (
+                self.etapa,
+                self.taller_id,
+                self.cantidades_por_talla,
+                self.fecha_entrega_planeada,
+                self.fecha_retorno_comprometida,
+                self.observacion,
+            )
+        ):
+            raise ValueError("Indica al menos un dato que quieras reprogramar")
+        if len(self.motivo) < 5:
+            raise ValueError("El motivo debe tener al menos cinco caracteres")
+        return self
+
+
+class AsignacionTallerCancelar(BaseModel):
+    motivo: str = Field(min_length=5, max_length=300)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("motivo")
+    @classmethod
+    def limpiar_motivo_cancelacion_taller(cls, valor: str) -> str:
+        texto = valor.strip()
+        if len(texto) < 5:
+            raise ValueError("El motivo debe tener al menos cinco caracteres")
+        return texto
