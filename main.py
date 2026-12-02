@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from app.api.precio_cliente_api import router as precio_cliente_router
 from app.api.pedido_web_api import router as pedido_web_router
 from app.api.pedido_mayorista_api import router as pedido_mayorista_router
+from app.api.plan_unidades_local_api import router as plan_unidades_local_router
 from app.api.pedido_whatsapp_api import router as pedido_whatsapp_router
 from app.api.cliente_mayorista_api import router as cliente_mayorista_router
 from app.domain.cliente_mayorista import (
@@ -56,6 +57,7 @@ from app.api.usuario_api import router as usuario_router
 from app.core.database import Base, SessionLocal, engine
 from app.core.errores import registrar_manejadores
 from app.domain.plan_talla_referencia import PlanTallaReferencia
+from app.domain.plan_unidades_local import PlanProduccionColeccionSnapshot
 from app.api.plan_talla_api import router as plan_talla_router
 from app.core.seed_catalogos import sembrar_catalogos_base
 from app.domain.autenticacion import (
@@ -112,6 +114,19 @@ def crear_tablas():
             conexion.execute(text(
                 "ALTER TABLE solicitudes_modificacion_preventa "
                 "ADD COLUMN cancelar_pedido BOOLEAN NOT NULL DEFAULT 0"
+            ))
+
+    columnas_plan_snapshot = {
+        columna["name"]
+        for columna in inspect(engine).get_columns(
+            "planes_produccion_coleccion_snapshot"
+        )
+    }
+    if "hash_proyecciones" not in columnas_plan_snapshot:
+        with engine.begin() as conexion:
+            conexion.execute(text(
+                "ALTER TABLE planes_produccion_coleccion_snapshot "
+                "ADD COLUMN hash_proyecciones VARCHAR(64) NOT NULL DEFAULT ''"
             ))
 
     tallas_iniciales = [
@@ -174,6 +189,7 @@ app.include_router(pedido_whatsapp_router)
 app.include_router(pedido_consulta_router)
 app.include_router(modificacion_preventa_router)
 app.include_router(pedido_consolidado_router)
+app.include_router(plan_unidades_local_router)
 registrar_manejadores(app)
 
 
